@@ -1,0 +1,105 @@
+"""Build out/gallery.html: a contact sheet of every rendered skin.
+
+Two scenes are rendered for each skin:
+
+  <skin>.png             the dashboard (kits: header, stats, gauge, chart)
+  components-<skin>.png  the component catalogue (vqg_view.h: cards, lists,
+                         buttons, text boxes, pickers, toggles, checks, sliders,
+                         badges, avatars)
+
+Both come out of tools/shot.c through the real engine, so what the gallery shows is
+what the library drew — not a mock-up.
+"""
+
+import base64
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "out"
+
+SKINS = ["aurora", "ember", "graphite", "paper", "terminal"]
+
+HEAD = """<!doctype html><html lang=en><head><meta charset=utf-8>
+<title>VQGraphies gallery</title>
+<style>
+  :root{color-scheme:dark}
+  body{background:#0e1116;color:#e8eaf0;font:14px/1.55 ui-sans-serif,system-ui,-apple-system,sans-serif;margin:0;padding:34px 30px 56px}
+  h1{font-size:19px;margin:0 0 6px;font-weight:600;letter-spacing:.01em}
+  h2{font-size:13px;margin:34px 0 10px;font-weight:600;letter-spacing:.10em;text-transform:uppercase;color:#7f8899}
+  p.s{margin:0 0 22px;color:#8b93a3;font-size:13px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px;align-items:start}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:6px}
+  figure{margin:0;background:#161a21;border:1px solid #242934;border-radius:14px;overflow:hidden}
+  img{display:block;width:100%;height:auto}
+  figcaption{padding:9px 13px;font-size:12px;color:#98a0b0;border-top:1px solid #242934;letter-spacing:.02em}
+  figcaption b{color:#cdd4e2;font-weight:600}
+  code{background:#1d2230;padding:1px 5px;border-radius:4px;font-size:12px}
+</style></head><body>
+<h1>VQGraphies &mdash; five skins, one layout description</h1>
+<p class=s>Rendered headlessly by the VQE engine at 720&times;1280 with <code>tools/shot.c</code>. The same code runs for every panel; only the worn skin differs.</p>
+"""
+
+MID = """<h2>Component catalogue &mdash; <code>vqg_view.h</code></h2>
+<p class=s>Every control the component layer builds: cards, list rows, buttons in all three variants, text boxes (valid, masked, invalid), pickers, toggles, check rows, sliders, badges and avatars. Pages taller than the display are scrolled and stitched, so nothing is cropped.</p>
+<div class=grid>
+"""
+
+TAIL = """</div>
+<h2>Live re-skin</h2>
+<p class=s>A single live tree; the only call between these two frames is <code>vqg_skin_wear(&quot;terminal&quot;)</code>. Node count and every pointer are unchanged &mdash; the recorded paint intents are simply replayed against a new palette.</p>
+<div class=pair>{pair}</div>
+</body></html>
+"""
+
+
+def data_uri(name: str) -> str:
+    raw = (OUT / f"{name}.png").read_bytes()
+    return "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def figure(name: str, caption: str) -> str:
+    return (
+        f'<figure><img src="{data_uri(name)}" alt="{caption}">'
+        f"<figcaption>{caption}</figcaption></figure>"
+    )
+
+
+def missing(name: str) -> bool:
+    return not (OUT / f"{name}.png").exists()
+
+
+parts = [HEAD, "<div class=grid>"]
+for skin in SKINS:
+    parts.append(figure(skin, f"<b>{skin}</b> &mdash; dashboard"))
+parts.append("</div>")
+parts.append(MID)
+
+for skin in SKINS:
+    page = f"components-{skin}"
+    if missing(page):
+        continue
+    parts.append(figure(page, f"<b>{skin}</b> &mdash; components"))
+
+parts.append("</div>")
+parts.append("""<h2>QEAFIVELS component library</h2>
+<p class=s>18 reusable components with light and dark themes, three sizes and five
+states. Rendered by <code>tools/qeaf_showcase.c</code>; see <code>docs/QEAF.md</code>.</p>
+<div class=grid>""")
+for name, cap in (("qeaf-light", "light theme"),
+                  ("qeaf-dark", "dark theme"),
+                  ("qeaf-dialog", "dialog overlay"),
+                  ("qeaf-sheet", "bottom sheet overlay"),
+                  ("qeaf-menu", "context menu overlay"),
+                  ("qeaf-rust", "page built from Rust")):
+    if not missing(name):
+        parts.append(figure(name, f"<b>QEAF</b> &mdash; {cap}"))
+parts.append("</div>")
+
+parts.append(TAIL.format(
+    pair=figure("before_switch", "<b>before</b> &mdash; aurora")
+    + figure("after_switch", "<b>after</b> &mdash; terminal"),
+))
+
+(OUT / "gallery.html").write_text("".join(parts), encoding="utf-8")
+size = (OUT / "gallery.html").stat().st_size
+print(f"wrote out/gallery.html ({size // 1024} KB)")

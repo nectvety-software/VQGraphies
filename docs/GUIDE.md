@@ -1,0 +1,259 @@
+# VQGraphies guide
+
+A task guide for using the library. For the rules behind it, read
+[`ARCHITECTURE.md`](ARCHITECTURE.md). For signatures, read [`API.md`](API.md).
+For the engine under it, read [`ENGINE.md`](ENGINE.md).
+
+## 1. Build
+
+```bash
+./build.sh lib        # build/libvqg.a (library + VQE)
+./build.sh check      # contrast and widget tests
+./build.sh gallery    # PNGs and out/gallery.html
+./build.sh clean      # remove build/ and out/
+```
+
+On Windows, use MSYS2 UCRT64. `build.sh` adds the toolchain to `PATH` if `gcc`
+is missing. The PNG tools need zlib.
+
+## 2. Set up a display
+
+The host owns the display. Create it, give it a framebuffer, then create the
+first sheet and attach it.
+
+```c
+#define W 720
+#define H 1280
+static uint32_t fb[W * H];
+
+static void flush_cb(void * user, const vqe_area_t * area, const uint32_t * px)
+{
+    /* The whole frame is already in fb; copy it to the panel here. */
+    (void)user; (void)area; (void)px;
+}
+
+vqe_display_t * d = vqe_display_create(W, H, fb);
+vqe_display_set_flush(d, flush_cb, NULL);
+
+vqg_begin();                                   /* enrols skins, makes a sheet */
+vqe_display_set_root(d, vqg_sheet_current());
+
+vqe_display_refresh(d);                        /* layout + draw + flush */
+```
+
+`vqg_pump()` returns a suggested delay in ms. `vqg_redraw()` is a no-op: the
+host owns `vqe_display_refresh`.
+
+Pointer events: `vqe_input_pointer(d, x, y, down)` and `vqe_input_move`.
+Typing: `vqe_input_key(d, ch)` and `vqe_input_backspace`, after a text box has
+focus from a tap. Tab and Enter reach the whole tree through
+`vqe_input_focus_next`, `vqe_input_focus_prev` and `vqe_input_focus_activate`.
+
+## 3. Sheets and pages
+
+A sheet is a full-screen page.
+
+```c
+vqg_sheet_t * page = vqg_sheet_current();
+vqg_node_pad(page, vqg_gap(VQG_GAP_LG));
+vqg_node_column(page, vqg_gap(VQG_GAP_LG));
+vqg_node_scrolls(page, true);
+```
+
+- `vqg_sheet_new()` creates a page that is not shown.
+- `vqg_sheet_present(sheet)` makes it current. There is no transition.
+- `vqg_sheet_dismiss(sheet)` deletes it and its tree.
+
+The host must point the display at the current sheet itself:
+`vqe_display_set_root(d, vqg_sheet_current());`.
+
+## 4. Arrange a page
+
+| Call | Effect |
+|------|--------|
+| `vqg_node_pad(node, px)` | inner spacing |
+| `vqg_node_pad_hor(node, px)` | horizontal inner spacing |
+| `vqg_node_nip(node, px)` | outer margin |
+| `vqg_node_nip_hor/ver` | horizontal or vertical margin |
+| `vqg_node_column(node, gap)` | stack children top to bottom |
+| `vqg_node_row(node, gap)` | place children left to right |
+| `vqg_node_flow(node, flow, main, cross, gap)` | full control |
+| `vqg_node_grow(node, true)` | take the free space along the flow |
+| `vqg_node_size/width/height` | fixed size in px |
+| `VQG_FIT_CONTENT` | size to children |
+| `VQG_PCT(100)` | percentage of the parent's content box |
+| `vqg_node_round(node, VQG_RADIUS_MD)` | corner radius from the skin |
+| `vqg_node_trail(node, h, v, dx, dy)` | place at an edge or centre |
+| `vqg_node_center(node)` | centre in the parent |
+
+Text is content-sized and does not wrap by default. Call
+`vqg_node_fill_width` to make it fill the parent and wrap. Inside a row, use
+`vqg_node_grow` so a label takes the free space.
+
+Percent sizes need a parent with a definite size. A content-sized parent
+cannot resolve `VQG_PCT`.
+
+## 5. Paint
+
+Painters take an existing node. They record intent and draw it with the current
+skin.
+
+```c
+vqg_node_t * panel = vqg_node_new(page);
+vqg_paint_surface(panel, VQG_DEPTH_RAISED);   /* card */
+vqg_node_pad(panel, vqg_gap(VQG_GAP_LG));
+
+vqg_node_t * title = vqg_node_text(panel, "Throughput", VQG_TYPE_TITLE);
+vqg_paint_text_as(title, VQG_TYPE_TITLE, VQG_ROLE_INK);
+
+vqg_node_t * chip = vqg_node_chip(panel, "+12.4%", VQG_TONE_POSITIVE);
+vqg_node_t * act  = vqg_node_action(panel, "Deploy",
+                                    VQG_ACTION_SOLID, VQG_TONE_ACCENT);
+```
+
+Depths: `SUNKEN`, `FLAT`, `RAISED`, `FLOATING`. Variants: `SOLID`, `OUTLINE`,
+`GHOST`. Tones: `NEUTRAL`, `ACCENT`, `POSITIVE`, `CAUTION`, `NEGATIVE`, `INFO`.
+
+### Text roles
+
+`DISPLAY`, `TITLE`, `SUBTITLE`, `BODY`, `LABEL`, `CAPTION`. The skin owns the
+font, size and tracking. Never set a font size in application code.
+
+## 6. Components
+
+Headers: `vqg/vqg_view.h`. Each constructor returns a struct with named slots.
+
+### Card
+
+```c
+vqg_card_view_t c = vqg_card_new(page, "Fleet", "LIVE", VQG_TONE_POSITIVE);
+vqg_node_text(c.body, "4 nodes", VQG_TYPE_BODY);
+
+vqg_node_t * footer = vqg_card_footer(&c);
+vqg_button_view_t b = vqg_button_new(footer, NULL, "Apply",
+                                     VQG_ACTION_SOLID, VQG_TONE_ACCENT);
+vqg_button_on_tap(&b, on_apply, state);
+```
+
+### List
+
+```c
+vqg_list_view_t list = vqg_list_new(page, "Fleet", "No nodes yet.");
+vqg_row_view_t row = vqg_list_add(&list, "01", "edge-oregon-1",
+                                  "us-west-2 / 12", "OK", VQG_TONE_POSITIVE);
+vqg_row_mark(&row, true);
+vqg_row_set_tail(&row, "DEGRADED", VQG_TONE_CAUTION);
+```
+
+### Text box
+
+```c
+vqg_textbox_view_t box = vqg_textbox_new(c.body, "SERVICE", "e.g. api",
+                                         "^", "ms", false);
+vqg_textbox_set_text(&box, "checkout");
+vqg_textbox_mask(&box, true);            /* password */
+vqg_textbox_set_invalid(&box, true);     /* negative edge + caption */
+const char * v = vqg_textbox_text(&box);
+```
+
+The glyph is plain text, not an icon font. The field takes typed input only
+when it has focus; a tap focuses it. Pass `true` for `multiline` to get a
+three-line field that wraps and accepts Enter. `vqe_input_key` inserts at the
+caret; `vqe_input_cursor` moves it.
+
+### Picker, toggle, check, slider, meter
+
+```c
+vqg_picker_view_t p = vqg_picker_new(c.body, "REGION", "us-west-2\neu-west-1");
+vqg_picker_choose(&p, 1);
+
+vqg_toggle_view_t t = vqg_toggle_new(c.body, "Page on failure", "on-call", true);
+vqg_check_view_t  k = vqg_check_new(c.body, "I understand", false);
+
+vqg_slide_view_t s = vqg_slide_new(c.body, "CPU", 0, 100, 72);
+vqg_slide_set(&s, 80);
+
+vqg_meter_view_t m = vqg_meter_new(c.body, "DISK", 0, 100, 64,
+                                   VQG_TONE_CAUTION);
+vqg_meter_set(&m, 90, "90 GB");
+```
+
+Tapping a picker opens a popup list near the field. Tap a row to select it;
+tap outside to close. The selected row is highlighted. A long list is capped
+to the screen: drag it to scroll, and a thin scrollbar shows the position. A
+slider keeps its readout live; a meter clamps to its range.
+
+### Dialog
+
+```c
+vqg_dialog_view_t d = vqg_dialog_new(page, "Roll back to v2?",
+                                     "This removes 3 replica sets.");
+vqg_dialog_action(&d, "Keep v3",  VQG_ACTION_OUTLINE, VQG_TONE_NEUTRAL);
+vqg_dialog_action(&d, "Roll back", VQG_ACTION_SOLID, VQG_TONE_NEGATIVE);
+```
+
+The panel fills its parent's width and sits at `VQG_DEPTH_FLOATING`. It has no
+scrim and no built-in close; remove `d.root` with `vqg_node_drop`.
+
+## 7. Skins
+
+```c
+vqg_skin_wear("terminal");         /* by name */
+vqg_skin_wear_skin(my_skin);       /* by pointer; enrol first */
+vqg_skin_cycle(1);                 /* next preset */
+```
+
+### Custom skin
+
+Copy a preset, change fields, enrol it. Fonts are loaded by the preset; if you
+copy one, the font pointers stay valid.
+
+```c
+static vqg_skin_t mine;
+mine = *vqg_skin_preset_aurora();
+mine.name = "mine";
+mine.palette[VQG_ROLE_ACCENT] = VQG_COLOR(0x3366CC);
+vqg_skin_enroll(&mine);
+vqg_skin_wear("mine");
+```
+
+The pointer must stay valid for the program's lifetime. Registering the same
+name again replaces the entry.
+
+## 8. Hooks
+
+```c
+static void on_tap(vqg_node_t * n, void * user) { ... }
+static void on_toggle(vqg_node_t * n, bool checked, void * user) { ... }
+static void on_repaint(vqg_node_t * n, void * user) { ... }
+
+vqg_node_on_tap(node, on_tap, state);
+vqg_node_on_toggle(switch_node, on_toggle, state);
+vqg_node_on_repaint(arc, on_repaint, arc_state);
+```
+
+`on_repaint` runs during a skin change, after the recorded look is replayed. Use
+it for widgets that paint themselves (arc, chart).
+
+## 9. Test your screen
+
+- Add the screen to `tools/widgets.c` and assert styles and geometry.
+- Add it to `tools/shot.c` to get a PNG for every skin.
+- Run `./build.sh check` and `./build.sh gallery`.
+
+## 10. Common mistakes
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| A label is one long clipped line | labels do not wrap by default | `vqg_node_fill_width` |
+| A label overflows a row | it kept its content width | `vqg_node_grow(label, true)` |
+| A percent size becomes 0 | parent is content-sized | give the parent a definite size |
+| Chip text vanishes | ink and fill were set to the same role | use a tone pair |
+| Skin change resets state | rebuilding instead of repainting | `vqg_skin_wear`, not a new sheet |
+| Input does nothing | the display has no root or the node is not clickable | `vqe_display_set_root`, `vqg_node_clickable` |
+
+## 11. Rules for application code
+
+- Name roles and tones, never colours or font sizes.
+- Use the highest layer that fits: component, then kit, then paint, then node.
+- Keep the display, timers and input feeding in the host. VQG owns the tree.

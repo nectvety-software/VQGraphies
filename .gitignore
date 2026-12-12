@@ -1,0 +1,9 @@
+build/
+out/
+.scratch/
+.freebuff/
+.workbuddy-ai/
+*.exe
+*.o
+*.a
+rust/qeaf/target/
