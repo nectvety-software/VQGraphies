@@ -46,6 +46,9 @@ MID = """<h2>Component catalogue &mdash; <code>vqg_view.h</code></h2>
 """
 
 TAIL = """</div>
+<h2>Screen chrome &mdash; <code>vqg_kit.h</code></h2>
+<p class=s>Status strip, top app bar and bottom navigation, each taking its height from the skin's frame: <code>BAR_STATUS</code> 24, <code>BAR_TOP</code> 52&ndash;64, <code>BAR_BOTTOM</code> 64&ndash;80, with side padding at <code>MARGIN</code>. The bars are three separate components so a screen can drop any of them.</p>
+<div class=grid>{chrome}</div>
 <h2>Live re-skin</h2>
 <p class=s>A single live tree; the only call between these two frames is <code>vqg_skin_wear(&quot;terminal&quot;)</code>. Node count and every pointer are unchanged &mdash; the recorded paint intents are simply replayed against a new palette.</p>
 <div class=pair>{pair}</div>
@@ -94,9 +97,16 @@ for name, cap in (("qeaf-light", "light theme"),
                   ("qeaf-rust", "page built from Rust")):
     if not missing(name):
         parts.append(figure(name, f"<b>QEAF</b> &mdash; {cap}"))
-parts.append("</div>")
+
+chrome_figs = []
+for skin in SKINS:
+    page = f"chrome-{skin}"
+    if missing(page):
+        continue
+    chrome_figs.append(figure(page, f"<b>{skin}</b> &mdash; chrome"))
 
 parts.append(TAIL.format(
+    chrome="".join(chrome_figs),
     pair=figure("before_switch", "<b>before</b> &mdash; aurora")
     + figure("after_switch", "<b>after</b> &mdash; terminal"),
 ))

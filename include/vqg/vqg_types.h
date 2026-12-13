@@ -123,6 +123,49 @@ typedef enum {
     VQG_ELEV_MD,
     VQG_ELEV_LG,
 
+    /* ---- Chrome: the layout grid, not the look ----------------------------
+     *
+     * The five gaps above are the *rhythm* between children — how far apart
+     * two labels sit. These are the *frame*: the margin at the edge of the
+     * screen, the padding inside a card, the height of the top bar. A design
+     * language can share a rhythm with another and still disagree about its
+     * frame, and the difference is what makes one read as density and the
+     * other as air.
+     *
+     * They are separate roles for a mechanical reason too: a painter that
+     * asks for GAP_LG to mean "card padding" cannot be told to use 16 while
+     * the stack beside it uses 24. Naming the frame lets the two move
+     * independently.
+     */
+
+    /** Margin at the left/right edge of the screen: content never touches it. */
+    VQG_MARGIN,
+
+    /** Padding just inside a card or panel, on all four sides. */
+    VQG_PAD_CARD,
+
+    /** Horizontal padding inside an action (button) or a field. */
+    VQG_PAD_ACTION,
+
+    /**
+     * Minimum touch target, in px.
+     *
+     * This is a *hit area*, not a visual height. A button may be drawn 40 px
+     * tall and still be 48 px tall to a finger; the painter keeps the box
+     * small and the target large so dense layouts stay tappable. Below ~44
+     * the misses become noticeable, which is why the floor is 48 here.
+     */
+    VQG_TOUCH,
+
+    /** Height of the status strip at the very top of the screen. */
+    VQG_BAR_STATUS,
+
+    /** Height of the top app bar (title row). */
+    VQG_BAR_TOP,
+
+    /** Height of the bottom navigation bar. */
+    VQG_BAR_BOTTOM,
+
     VQG_METRIC_COUNT
 } vqg_metric_t;
 

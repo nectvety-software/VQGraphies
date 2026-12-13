@@ -87,6 +87,44 @@ The host must point the display at the current sheet itself:
 | `vqg_node_elastic(node, 48, 128)` | how hard the ends resist |
 | `vqg_node_trail(node, h, v, dx, dy)` | place at an edge or centre |
 | `vqg_node_center(node)` | centre in the parent |
+| `vqg_node_hitbox(node, px)` | grow the tap area without moving anything |
+
+### The dp grid
+
+Spacing comes in two kinds, and the vocabulary keeps them apart. The five
+**gaps** are the rhythm *between* children — how far apart two labels sit. The
+**frame** is the distance *around* everything: the screen margin, the padding
+inside a card, the height of a bar.
+
+| Role | Light value | Meaning |
+|---|---|---|
+| `VQG_MARGIN` | 16 | left/right margin of the screen |
+| `VQG_PAD_CARD` | 16 | padding inside a card, all four sides |
+| `VQG_PAD_ACTION` | 24 | horizontal padding inside a button |
+| `VQG_TOUCH` | 48 | **minimum tap target**, not a drawn height |
+| `VQG_BAR_STATUS` | 24 | status strip height |
+| `VQG_BAR_TOP` | 56–64 | top app bar height |
+| `VQG_BAR_BOTTOM` | 64–80 | bottom navigation height |
+
+Read them through the same accessor as any other metric:
+
+```c
+vqg_node_pad_hor(node, vqg_metric(VQG_MARGIN));
+vqg_node_height(bar,  vqg_metric(VQG_BAR_TOP));
+```
+
+`VQG_TOUCH` is the one that needs explaining. A button is *drawn* 44 px tall —
+the middle of the 40–48 range a button should look like — and reaches 48 px as
+a **hit area**. Expanding the drawn box would make a dense action row look
+loose and would move its neighbours; growing only the hit rect keeps the
+picture tight and the tap reliable:
+
+```c
+vqg_node_hitbox(icon, 8);   /* a 32 px glyph becomes a 48 px target */
+```
+
+Overlaps resolve topmost-first, the same order as drawing.
+
 
 Text is content-sized and does not wrap by default. Call
 `vqg_node_fill_width` to make it fill the parent and wrap. Inside a row, use
@@ -196,6 +234,41 @@ vqg_dialog_action(&d, "Roll back", VQG_ACTION_SOLID, VQG_TONE_NEGATIVE);
 
 The panel fills its parent's width and sits at `VQG_DEPTH_FLOATING`. It has no
 scrim and no built-in close; remove `d.root` with `vqg_node_drop`.
+
+### Screen chrome: status strip, top bar, bottom bar
+
+Three separate kits, because a screen routinely wants some and not others — a
+kiosk drops the status strip, a modal drops the bottom bar:
+
+```c
+vqg_node_column(page, 0);
+vqg_kit_status(page, "9:41", "100%", 0);   /* 0 = no notch inset */
+vqg_kit_topbar(page, "Instances", "<");
+
+vqg_node_t * body = vqg_node_new(page);
+vqg_node_grow(body, true);       /* takes whatever height is left */
+vqg_node_width(body, VQG_PCT(100));
+
+vqg_bottomtab_kit_t bt = vqg_kit_bottomtab(page, 3);
+vqg_kit_tab_add(&bt, 0, "o", "Fleet", on_tab, state);
+vqg_kit_tab_add(&bt, 1, "=", "Logs",  on_tab, state);
+vqg_kit_tab_add(&bt, 2, "@", "Me",    on_tab, state);
+vqg_kit_bottomtab_select(&bt, 0);          /* exactly one is active */
+```
+
+Each bar takes its height from the skin (`VQG_BAR_STATUS`, `VQG_BAR_TOP`,
+`VQG_BAR_BOTTOM`) and pads to `VQG_MARGIN`, so the three line up with the
+content and with each other. The bottom bar paints a hairline on its top edge
+and a top bar on its bottom edge — that is what makes the frame read as a
+frame. Glyphs get a hit margin rather than a drawn box, so a 20 px back arrow
+is still a 48 px target.
+
+For a notched device the status strip is taller, and the extra height is the
+host's number, not a guess:
+
+```c
+vqg_kit_status(page, "9:41", "100%", insets.top);   /* e.g. 28 - 24 */
+```
 
 ## 7. Skins
 

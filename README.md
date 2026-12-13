@@ -50,6 +50,12 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
   colours. `vqg_paint.h` colours, never arranges.
 - **Components on top**: card, list, button, text box, picker, toggle, check,
   slider, meter, dialog, avatar, badge, divider and spacer.
+- **Screen chrome as tokens, not constants**: status strip, top app bar and
+  bottom navigation are separate kits, each taking its height from the skin
+  (24 / 52–64 / 64–80 dp) and padding to the screen margin. The layout grid
+  is data, so a skin can be dense or airy without a call site changing. Touch
+  targets reach 48 dp through a hit margin, so the picture stays tight and the
+  tap still lands — see [`docs/LAYOUT.md`](docs/LAYOUT.md).
 - **QEAFIVELS component library**: 18 reusable components with a light and a
   dark theme, three sizes, five states and overlay motion. See
   [`docs/QEAF.md`](docs/QEAF.md).
@@ -63,6 +69,7 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
 | [`docs/NAMING.md`](docs/NAMING.md) | The naming contract: prefixes, verbs, nouns, enums |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, paint records, re-skin walk, invariants |
 | [`docs/GUIDE.md`](docs/GUIDE.md) | Task guide: build, display, layout, components, skins |
+| [`docs/LAYOUT.md`](docs/LAYOUT.md) | The dp grid: margins, card padding, chrome heights, touch targets |
 | [`docs/API.md`](docs/API.md) | Function reference by header |
 | [`docs/ENGINE.md`](docs/ENGINE.md) | The VQE engine: nodes, layout, draw, fonts, widgets, input |
 | [`docs/MATERIAL3.md`](docs/MATERIAL3.md) | Material 3: the tonal model, token mapping, prompt |
@@ -82,7 +89,7 @@ engine/          VQE: nodes, styles, flex layout, software renderer
   fonts/         Montserrat TTF and its notice
   vendor/        stb_truetype.h (font rasteriser)
 tools/shot.c     headless renderer: dashboard + catalogue, one PNG per skin
-tools/widgets.c  regression test: 418 component checks, every skin
+tools/widgets.c  regression test: 678 component checks, every skin
 tools/qeaf_showcase.c  QEAF library scenes, light and dark
 tools/qeaf_check.c     QEAF behaviour checks
 tools/contrast.c contrast audit: 75 ink/background pairs
@@ -112,12 +119,13 @@ PATH=/c/msys64/ucrt64/bin:$PATH ./build.sh gallery
 
 ## Verification
 
-- `build/contrast`: 90 checks. Every ink, tone and hairline pair in every skin
+- `build/contrast`: 120 checks. Every ink, tone and hairline pair in every skin
   meets its contrast target. Glass skins are harder: a chip tints toward the
   accent and sits on a blurred backdrop, so the band between accent and white
   has to stay legible on its own.
-- `build/widgets`: 418 checks. Builds every component for every skin on a real
-  framebuffer, checks styles, values, layout, pointer input and re-skinning.
+- `build/widgets`: 678 checks. Builds every component for every skin on a real
+  framebuffer, checks styles, values, layout, pointer input and re-skinning,
+  and probes the chrome bars and the touch target with a pointer walk.
   For a glass skin it also asserts that a card is *frosted*, not merely
   translucent.
 - `build/smooth`: 63 checks. Line weight is measured at seven angles and arc

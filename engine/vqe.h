@@ -251,6 +251,18 @@ struct vqe_node {
     /* Result of the last layout. Absolute, inclusive pixel corners. */
     int32_t x, y, w, h;
 
+    /**
+     * Extra px of hit area around the drawn box, on every side.
+     *
+     * A button may be drawn 44 px tall and still need a 48 px target for a
+     * finger. Expanding the *drawn* box would move the layout and make a
+     * dense row of controls look loose; expanding only the hit rectangle
+     * keeps the picture tight and the tap reliable. The topmost node wins,
+     * so an overlap between neighbours resolves the same way it does
+     * visually.
+     */
+    int16_t hit_pad;
+
     int32_t scroll_y;
     int32_t content_h;
 

@@ -365,6 +365,121 @@ static void run_skin(const vqg_skin_t * skin, vqe_display_t * disp)
     /* Back to the skin under test for the next block. */
     vqg_skin_wear_skin(skin);
 
+    /* ---- Chrome: the three bars ----
+     *
+     * Each bar must take its height from the skin's frame, not from a
+     * constant, or a skin cannot make its chrome taller. The status strip
+     * additionally has to honour a notch inset without moving anything else.
+     */
+    {
+        vqg_sheet_t * page = vqg_sheet_new();
+        vqg_sheet_present(page);
+        vqe_display_set_root(disp, page);
+        vqg_node_column(page, 0);
+
+        vqg_status_kit_t st = vqg_kit_status(page, "9:41", "100%", 0);
+        vqg_topbar_kit_t tb = vqg_kit_topbar(page, "Instances", "<");
+        vqg_bottomtab_kit_t bt = vqg_kit_bottomtab(page, 3);
+        vqg_kit_tab_add(&bt, 0, "o", "Home", NULL, NULL);
+        vqg_kit_tab_add(&bt, 1, "[]", "List", NULL, NULL);
+        vqg_kit_tab_add(&bt, 2, "@", "Me", NULL, NULL);
+
+        vqe_layout(page, W, H);
+
+        check(st.root && st.root->h == vqg_metric(VQG_BAR_STATUS),
+              "status strip takes the skin height");
+        check(tb.root && tb.root->h == vqg_metric(VQG_BAR_TOP),
+              "top app bar takes the skin height");
+        check(bt.root && bt.root->h == vqg_metric(VQG_BAR_BOTTOM),
+              "bottom bar takes the skin height");
+        check(st.root && tb.root && bt.root
+              && st.root->y < tb.root->y && tb.root->y < bt.root->y,
+              "chrome stacks status, top bar, then bottom bar");
+
+        /* The skin's own numbers have to be in the range the layout grid
+         * describes, or a skin silently breaks the contract. */
+        check(vqg_metric(VQG_BAR_STATUS) >= 20
+              && vqg_metric(VQG_BAR_STATUS) <= 32,
+              "status strip is 20-32 dp");
+        check(vqg_metric(VQG_BAR_TOP) >= 52 && vqg_metric(VQG_BAR_TOP) <= 64,
+              "top app bar is 52-64 dp");
+        check(vqg_metric(VQG_BAR_BOTTOM) >= 56
+              && vqg_metric(VQG_BAR_BOTTOM) <= 80,
+              "bottom bar is 56-80 dp");
+        check(vqg_metric(VQG_TOUCH) >= 44, "touch target is at least 44");
+
+        /* A notch inset grows only the strip. */
+        vqg_status_kit_t tall = vqg_kit_status(page, "9:41", "100%", 8);
+        vqe_layout(page, W, H);
+        check(tall.root && tall.root->h == vqg_metric(VQG_BAR_STATUS) + 8,
+              "status strip honours a notch inset");
+        vqg_node_drop(tall.root);
+        vqe_layout(page, W, H);
+
+        /* Exactly one destination is active, and it takes the accent. */
+        check(bt.active == 0, "bottom bar opens on the first destination");
+        vqg_kit_bottomtab_select(&bt, 2);
+        vqe_layout(page, W, H);
+        check(bt.active == 2, "selecting a destination updates the marker");
+        {
+            uint32_t i = 0;
+            int accent_count = 0;
+            for(vqg_node_t * t = bt.row->first; t; t = t->next, i++) {
+                if(t->first && same(t->first->style.text,
+                                    vqg_color_of(VQG_ROLE_ACCENT)))
+                    accent_count++;
+            }
+            check(accent_count == 1,
+                  "exactly one destination carries the accent");
+        }
+
+        vqg_sheet_dismiss(page);
+        vqe_display_set_root(disp, sheet);
+        vqe_layout(sheet, W, H);
+    }
+
+    /* ---- Touch target ----
+     *
+     * A 44 px button must be a 48 px target. This is the part of the layout
+     * grid that cannot be checked by reading a number off the skin: it has to
+     * be probed with a pointer, because the whole point is that the drawn box
+     * stays small while the hit rect grows.
+     */
+    {
+        vqg_sheet_t * probe = vqg_sheet_new();
+        vqg_sheet_present(probe);
+        vqe_display_set_root(disp, probe);
+        vqg_node_column(probe, 0);
+
+        vqg_button_view_t b = vqg_button_new(probe, NULL, "Tap", VQG_ACTION_SOLID,
+                                             VQG_TONE_ACCENT);
+        vqe_layout(probe, W, H);
+
+        int32_t target = vqg_metric(VQG_TOUCH);
+        int32_t h = b.root->h;
+        check(h < target || b.root->hit_pad > 0,
+              "a short button grows a hit margin to reach the target");
+
+        /* Walk outward from the button's centre until the hit test stops
+         * finding it. The reachable half-height has to be at least half the
+         * target, which is the property a finger actually cares about. */
+        int32_t cx = b.root->x + b.root->w / 2;
+        int32_t cy = b.root->y + b.root->h / 2;
+        int32_t reach = 0;
+        for(int32_t dy = 0; dy < 64; dy++) {
+            if(vqe_node_hit(probe, cx, cy + dy) == b.root) reach = dy;
+            else break;
+        }
+        int32_t half = target / 2;
+        check(reach + 1 >= half,
+              "the hit rect reaches half the target below the centre");
+
+        vqg_sheet_dismiss(probe);
+    }
+
+    vqe_display_set_root(disp, sheet);
+    vqe_layout(sheet, W, H);
+
     vqg_sheet_dismiss(sheet);
 }
 

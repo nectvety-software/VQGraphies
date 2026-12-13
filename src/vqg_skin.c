@@ -82,6 +82,28 @@ static void ramp_metrics(vqg_metric_ramp_t * m, int32_t xs, int32_t sm,
     m->v[VQG_ELEV_LG]      = e_lg;
 }
 
+/**
+ * The layout frame: screen margin, card padding, action padding, touch
+ * target, and the three chrome bar heights.
+ *
+ * Kept in its own helper because it answers a different question from
+ * ramp_metrics. The gaps are the rhythm *between* things; these are the
+ * distances *around* them. A skin can borrow the rhythm of one design and
+ * the frame of another, so the two are not passed in one call.
+ */
+static void ramp_frame(vqg_metric_ramp_t * m, int32_t margin, int32_t pad_card,
+                       int32_t pad_action, int32_t touch, int32_t bar_status,
+                       int32_t bar_top, int32_t bar_bottom)
+{
+    m->v[VQG_MARGIN]     = margin;
+    m->v[VQG_PAD_CARD]   = pad_card;
+    m->v[VQG_PAD_ACTION] = pad_action;
+    m->v[VQG_TOUCH]      = touch;
+    m->v[VQG_BAR_STATUS] = bar_status;
+    m->v[VQG_BAR_TOP]    = bar_top;
+    m->v[VQG_BAR_BOTTOM] = bar_bottom;
+}
+
 static void ramp_palette(vqg_color_t * p, uint32_t canvas, uint32_t surface,
                          uint32_t surface_hi, uint32_t surface_lo,
                          uint32_t ink, uint32_t ink_soft, uint32_t ink_faint,
@@ -138,6 +160,8 @@ static void init_presets(void)
     ramp_type(&s_aurora.type, 40, 22, 18, 14, 14, 12);
     ramp_metrics(&s_aurora.metrics, 4, 8, 16, 24, 36, 8, 14, 22, 100,
                  1, 2, 6, 14, 28);
+    /* frame: margin, card pad, action pad, touch target, three bars */
+    ramp_frame(&s_aurora.metrics, 16, 24, 24, 48, 24, 56, 72);
     s_aurora.shape = (vqg_shape_traits_t){ false, false, false, 0, 0, false };
 
     /* ---- Ember ---- */
@@ -152,6 +176,8 @@ static void init_presets(void)
     ramp_type(&s_ember.type, 40, 22, 18, 14, 14, 12);
     ramp_metrics(&s_ember.metrics, 4, 8, 16, 24, 40, 8, 16, 24, 100,
                  1, 2, 10, 22, 40);
+    /* frame: margin, card pad, action pad, touch target, three bars */
+    ramp_frame(&s_ember.metrics, 16, 24, 24, 48, 24, 56, 72);
     s_ember.shape = (vqg_shape_traits_t){ false, false, false, 0, 0, false };
 
     /* ---- Graphite ---- */
@@ -166,6 +192,8 @@ static void init_presets(void)
     ramp_type(&s_graphite.type, 36, 20, 16, 14, 12, 10);
     ramp_metrics(&s_graphite.metrics, 4, 10, 18, 26, 40, 6, 10, 16, 100,
                  1, 2, 0, 0, 0);
+    /* frame: margin, card pad, action pad, touch target, three bars */
+    ramp_frame(&s_graphite.metrics, 16, 26, 26, 48, 24, 56, 64);
     s_graphite.shape = (vqg_shape_traits_t){ false, true, false, 0, 0, false };
 
     /* ---- Paper ---- */
@@ -180,6 +208,8 @@ static void init_presets(void)
     ramp_type(&s_paper.type, 36, 22, 16, 14, 12, 10);
     ramp_metrics(&s_paper.metrics, 5, 10, 18, 28, 42, 2, 4, 6, 8,
                  1, 2, 0, 0, 0);
+    /* frame: margin, card pad, action pad, touch target, three bars */
+    ramp_frame(&s_paper.metrics, 20, 28, 28, 48, 24, 60, 72);
     s_paper.shape = (vqg_shape_traits_t){ false, true, true, 0, 0, false };
 
     /* ---- Terminal ---- */
@@ -194,6 +224,8 @@ static void init_presets(void)
     ramp_type(&s_terminal.type, 36, 20, 16, 14, 12, 10);
     ramp_metrics(&s_terminal.metrics, 4, 8, 14, 20, 28, 0, 0, 0, 0,
                  1, 2, 0, 0, 0);
+    /* frame: margin, card pad, action pad, touch target, three bars */
+    ramp_frame(&s_terminal.metrics, 16, 20, 20, 48, 24, 52, 64);
     s_terminal.shape = (vqg_shape_traits_t){ true, true, true, 0, 0, false };
 
     /* ---- Glass ----
@@ -230,6 +262,8 @@ static void init_presets(void)
     ramp_type(&s_glass.type, 40, 22, 18, 14, 14, 12);
     ramp_metrics(&s_glass.metrics, 5, 10, 18, 28, 44, 10, 18, 26, 100,
                  1, 2, 14, 30, 48);
+    /* frame: margin, card pad, action pad, touch target, three bars */
+    ramp_frame(&s_glass.metrics, 20, 28, 28, 48, 24, 60, 80);
     s_glass.shape = (vqg_shape_traits_t){ false, false, false, 12, 178, false };
 
     /* ---- Material 3 (light) ----
@@ -286,6 +320,8 @@ static void init_presets(void)
      * M3 levels 1/3/6 dp become 8/14/22 px of blur. */
     ramp_metrics(&s_material.metrics, 4, 8, 16, 24, 32, 4, 12, 28, 100,
                  1, 2, 8, 14, 22);
+    /* frame: margin, card pad, action pad, touch target, three bars */
+    ramp_frame(&s_material.metrics, 16, 16, 24, 48, 24, 64, 80);
     s_material.shape = (vqg_shape_traits_t){ false, false, false, 0, 0, true };
 
     /* ---- Material 3 (dark) ----
@@ -321,6 +357,8 @@ static void init_presets(void)
     ramp_type(&s_material_night.type, 45, 22, 18, 14, 14, 12);
     ramp_metrics(&s_material_night.metrics, 4, 8, 16, 24, 32, 4, 12, 28, 100,
                  1, 2, 8, 14, 22);
+    /* frame: margin, card pad, action pad, touch target, three bars */
+    ramp_frame(&s_material_night.metrics, 16, 16, 24, 48, 24, 64, 80);
     s_material_night.shape = (vqg_shape_traits_t){ false, false, false, 0, 0,
                                                    true };
 }

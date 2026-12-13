@@ -448,6 +448,12 @@ void vqg_node_grow(vqg_node_t * node, bool grow)
     if(node) node->style.grow = grow;
 }
 
+void vqg_node_hitbox(vqg_node_t * node, int32_t px)
+{
+    if(!node) return;
+    node->hit_pad = (int16_t)(px > 0 ? px : 0);
+}
+
 /*============================================================================
  * PUBLIC: FLOW
  *===========================================================================*/

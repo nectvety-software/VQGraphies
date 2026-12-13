@@ -224,6 +224,49 @@ static bool paint_backdrop(void * user, vqe_canvas_t * canvas)
     return true;
 }
 
+/**
+ * A screen frame: status strip on the canvas, top app bar with a back
+ * affordance, a page body, and a bottom navigation bar. The body is a normal
+ * page so the chrome reads at the scale it will be used.
+ */
+static void build_chrome(void)
+{
+    vqg_sheet_t * sheet = vqg_sheet_current();
+    vqg_node_column(sheet, 0);
+
+    vqg_kit_status(sheet, "9:41", "100%", 0);
+    vqg_kit_topbar(sheet, "Instances", "<");
+
+    vqg_node_t * body = vqg_node_new(sheet);
+    vqg_node_grow(body, true);
+    vqg_node_width(body, VQG_PCT(100));
+    vqg_node_pad(body, vqg_gap(VQG_GAP_MD));
+    vqg_node_pad_hor(body, vqg_metric(VQG_MARGIN));
+    vqg_node_column(body, vqg_gap(VQG_GAP_LG));
+
+    vqg_card_view_t card = vqg_card_new(body, "eu-west-1", "HEALTHY",
+                                        VQG_TONE_POSITIVE);
+    vqg_list_view_t list = vqg_list_new(card.body, NULL, "No instances.");
+    vqg_list_add(&list, "1", "checkout-api", "4 replicas", "RUNNING",
+                 VQG_TONE_POSITIVE);
+    vqg_list_add(&list, "2", "orders-db", "primary", "IDLE",
+                 VQG_TONE_CAUTION);
+
+    vqg_node_t * actions = vqg_node_new(body);
+    vqg_node_width(actions, VQG_PCT(100));
+    vqg_node_height(actions, VQG_FIT_CONTENT);
+    vqg_node_row(actions, vqg_gap(VQG_GAP_SM));
+    vqg_button_new(actions, "+", "Scale", VQG_ACTION_SOLID, VQG_TONE_ACCENT);
+    vqg_button_new(actions, NULL, "Drain", VQG_ACTION_OUTLINE,
+                   VQG_TONE_NEUTRAL);
+
+    vqg_bottomtab_kit_t bt = vqg_kit_bottomtab(sheet, 3);
+    vqg_kit_tab_add(&bt, 0, "o", "Fleet", NULL, NULL);
+    vqg_kit_tab_add(&bt, 1, "=", "Logs", NULL, NULL);
+    vqg_kit_tab_add(&bt, 2, "@", "Me", NULL, NULL);
+    vqg_kit_bottomtab_select(&bt, 0);
+}
+
 static void build_dashboard(void)
 {
     const int32_t pad = vqg_gap(VQG_GAP_LG);
@@ -606,6 +649,29 @@ int main(int argc, char ** argv)
             printf("  %-10s -> %s (%dpx)\n", skin->name, path, (int)content);
         else
             fprintf(stderr, "  %-10s catalogue FAILED\n", skin->name);
+
+        vqg_sheet_dismiss(page);
+    }
+
+    /* Chrome: the three bars, one column, every skin. This is the scene that
+     * shows whether the status strip, top app bar and bottom navigation line
+     * up against the screen margin and read as one frame. */
+    for(uint32_t i = 0; i < n; i++) {
+        const vqg_skin_t * skin = vqg_skin_preset_at(i);
+        if(only && strcmp(only, skin->name) != 0) continue;
+
+        vqg_sheet_t * page = vqg_sheet_new();
+        vqg_sheet_present(page);
+        vqe_display_set_root(s_disp, page);
+        vqg_skin_wear_skin(skin);
+        build_chrome();
+
+        vqe_layout(page, W, H);
+
+        char path[512];
+        snprintf(path, sizeof(path), "%s/chrome-%s.png", outdir, skin->name);
+        if(export_png(path)) printf("  %-10s -> %s\n", skin->name, path);
+        else fprintf(stderr, "  %-10s chrome FAILED\n", skin->name);
 
         vqg_sheet_dismiss(page);
     }

@@ -945,8 +945,11 @@ vqe_node_t * vqe_node_hit(vqe_node_t * root, int32_t x, int32_t y)
 {
     if(!root || (root->flags & VQE_FLAG_HIDDEN)) return NULL;
 
-    if(x < root->x || x >= root->x + root->w) return NULL;
-    if(y < root->y || y >= root->y + root->h) return NULL;
+    /* The hit rect is the drawn box grown by hit_pad, so a small control can
+     * still be a comfortable target without moving its neighbours. */
+    int32_t hp = root->hit_pad;
+    if(x < root->x - hp || x >= root->x + root->w + hp) return NULL;
+    if(y < root->y - hp || y >= root->y + root->h + hp) return NULL;
 
     /* Children are drawn in order, so search backwards for the topmost. */
     vqe_node_t * child = root->last;

@@ -12,8 +12,202 @@
 #include <string.h>
 
 /*============================================================================
- * HEADER
+ * CHROME: STATUS STRIP, TOP APP BAR, BOTTOM NAVIGATION
+ *
+ * Three bars, three heights, all read from the skin's frame. They are built
+ * here rather than in vqg_view.c because a bar is a *composition* — a strip
+ * with two labels, a title row with a trailing slot — not a single control.
+ *
+ * Each bar repaints itself through the skin's roles, so wearing another skin
+ * recolours it with no extra work. None of them hard-codes a height, a
+ * colour, or a font size.
  *===========================================================================*/
+
+vqg_status_kit_t vqg_kit_status(vqg_node_t * parent, const char * clock,
+                                 const char * status, int32_t inset)
+{
+    vqg_status_kit_t kit = { 0 };
+    if(!parent) return kit;
+
+    /* The strip is chrome on the canvas, not a panel: no radius, no border,
+     * no shadow. It sits at the absolute top so it reads as part of the
+     * device rather than the page. */
+    kit.root = vqg_node_new(parent);
+    vqg_node_width(kit.root, VQG_PCT(100));
+    vqg_node_height(kit.root, vqg_metric(VQG_BAR_STATUS) + (inset > 0 ? inset : 0));
+    vqg_node_pad_hor(kit.root, vqg_metric(VQG_MARGIN));
+    vqg_node_flow(kit.root, VQG_FLOW_ROW, VQG_ALIGN_BETWEEN, VQG_ALIGN_CENTER,
+                  vqg_gap(VQG_GAP_SM));
+
+    vqg_paint_fill(kit.root, VQG_ROLE_CANVAS);
+
+    kit.clock = vqe_label(kit.root, clock ? clock : "",
+                          vqg_face(VQG_TYPE_CAPTION),
+                          vqg_color_of(VQG_ROLE_INK_SOFT));
+    if(kit.clock) kit.clock->style.wrap = false;
+
+    kit.status = vqe_label(kit.root, status ? status : "",
+                           vqg_face(VQG_TYPE_CAPTION),
+                           vqg_color_of(VQG_ROLE_INK_FAINT));
+    if(kit.status) kit.status->style.wrap = false;
+
+    return kit;
+}
+
+void vqg_kit_status_say(vqg_status_kit_t * kit, const char * clock,
+                        const char * status)
+{
+    if(!kit) return;
+    if(kit->clock)  vqg_node_say(kit->clock, clock ? clock : "");
+    if(kit->status) vqg_node_say(kit->status, status ? status : "");
+}
+
+vqg_topbar_kit_t vqg_kit_topbar(vqg_node_t * parent, const char * title,
+                                 const char * back_glyph)
+{
+    vqg_topbar_kit_t kit = { 0 };
+    if(!parent) return kit;
+
+    kit.root = vqg_node_new(parent);
+    vqg_node_width(kit.root, VQG_PCT(100));
+    vqg_node_height(kit.root, vqg_metric(VQG_BAR_TOP));
+    vqg_node_pad_hor(kit.root, vqg_metric(VQG_MARGIN));
+    vqg_node_flow(kit.root, VQG_FLOW_ROW, VQG_ALIGN_START, VQG_ALIGN_CENTER,
+                  vqg_gap(VQG_GAP_SM));
+    vqg_paint_fill(kit.root, VQG_ROLE_CANVAS);
+    vqg_paint_divider_bottom(kit.root);
+
+    if(back_glyph && back_glyph[0]) {
+        kit.back = vqe_label(kit.root, back_glyph, vqg_face(VQG_TYPE_TITLE),
+                             vqg_color_of(VQG_ROLE_INK));
+        if(kit.back) {
+            kit.back->style.wrap = false;
+            /* A glyph has no visual box of its own, so it gets the touch
+             * target through a hit margin instead of a drawn size. */
+            vqg_node_hitbox(kit.back, vqg_metric(VQG_TOUCH) / 2);
+            vqg_node_clickable(kit.back, true);
+        }
+    }
+
+    kit.title = vqg_node_text(kit.root, title ? title : "", VQG_TYPE_TITLE);
+    if(kit.title) {
+        vqg_node_grow(kit.title, true);
+        vqg_paint_text_as(kit.title, VQG_TYPE_TITLE, VQG_ROLE_INK);
+    }
+
+    kit.actions = vqg_node_new(kit.root);
+    vqg_node_height(kit.actions, VQG_FIT_CONTENT);
+    vqg_node_width(kit.actions, VQG_FIT_CONTENT);
+    vqg_node_row(kit.actions, vqg_gap(VQG_GAP_XS));
+
+    return kit;
+}
+
+void vqg_kit_topbar_say(vqg_topbar_kit_t * kit, const char * title)
+{
+    if(!kit || !kit->title) return;
+    vqg_node_say(kit->title, title ? title : "");
+}
+
+vqg_node_t * vqg_kit_topbar_action(vqg_topbar_kit_t * kit, const char * glyph,
+                                    vqg_tap_cb_t cb, void * user)
+{
+    if(!kit || !kit->actions) return NULL;
+
+    vqg_node_t * act = vqe_label(kit->actions, glyph ? glyph : "",
+                                 vqg_face(VQG_TYPE_TITLE),
+                                 vqg_color_of(VQG_ROLE_INK_SOFT));
+    if(!act) return NULL;
+
+    act->style.wrap = false;
+    vqg_node_hitbox(act, vqg_metric(VQG_TOUCH) / 2);
+    vqg_node_clickable(act, true);
+    if(cb) vqg_node_on_tap(act, cb, user);
+    return act;
+}
+
+vqg_bottomtab_kit_t vqg_kit_bottomtab(vqg_node_t * parent, uint32_t count)
+{
+    vqg_bottomtab_kit_t kit = { 0 };
+    if(!parent || count == 0) return kit;
+
+    kit.root = vqg_node_new(parent);
+    vqg_node_width(kit.root, VQG_PCT(100));
+    vqg_node_height(kit.root, vqg_metric(VQG_BAR_BOTTOM));
+    vqg_node_pad_hor(kit.root, vqg_metric(VQG_MARGIN));
+    vqg_node_flow(kit.root, VQG_FLOW_ROW, VQG_ALIGN_START, VQG_ALIGN_CENTER, 0);
+    vqg_paint_fill(kit.root, VQG_ROLE_SURFACE);
+    vqg_paint_divider_top(kit.root);
+
+    /* One row of equal destinations. The bar pads once on the outside; the
+     * destinations then divide what is left, so the outer margin is not
+     * applied again between them. */
+    kit.row = vqg_node_new(kit.root);
+    vqg_node_width(kit.row, VQG_PCT(100));
+    vqg_node_height(kit.row, VQG_FIT_CONTENT);
+    vqg_node_flow(kit.row, VQG_FLOW_ROW, VQG_ALIGN_START, VQG_ALIGN_CENTER, 0);
+
+    kit.count = count;
+    return kit;
+}
+
+vqg_tab_kit_t vqg_kit_tab_add(vqg_bottomtab_kit_t * kit, uint32_t index,
+                               const char * glyph, const char * label,
+                               vqg_tap_cb_t cb, void * user)
+{
+    vqg_tab_kit_t tab = { 0 };
+    if(!kit || !kit->row || index >= kit->count) return tab;
+
+    tab.root = vqg_node_new(kit->row);
+    vqg_node_grow(tab.root, true);
+    vqg_node_height(tab.root, VQG_FIT_CONTENT);
+    vqg_node_column(tab.root, vqg_gap(VQG_GAP_XS));
+    vqg_node_flow(tab.root, VQG_FLOW_COLUMN, VQG_ALIGN_CENTER,
+                  VQG_ALIGN_CENTER, 2);
+    vqg_node_pad(tab.root, vqg_gap(VQG_GAP_XS));
+    vqg_node_clickable(tab.root, true);
+    if(cb) vqg_node_on_tap(tab.root, cb, user);
+
+    tab.glyph = vqe_label(tab.root, glyph ? glyph : "",
+                          vqg_face(VQG_TYPE_TITLE),
+                          vqg_color_of(VQG_ROLE_INK_FAINT));
+    if(tab.glyph) tab.glyph->style.wrap = false;
+
+    tab.label = vqe_label(tab.root, label ? label : "",
+                          vqg_face(VQG_TYPE_CAPTION),
+                          vqg_color_of(VQG_ROLE_INK_FAINT));
+    if(tab.label) tab.label->style.wrap = false;
+
+    /* First destination is active by default, the way a nav bar opens. */
+    if(index == 0) kit->active = 0;
+    if(index == kit->active) {
+        if(tab.glyph) tab.glyph->style.text = vqg_color_of(VQG_ROLE_ACCENT);
+        if(tab.label) tab.label->style.text = vqg_color_of(VQG_ROLE_ACCENT);
+    }
+
+    return tab;
+}
+
+void vqg_kit_bottomtab_select(vqg_bottomtab_kit_t * kit, uint32_t index)
+{
+    if(!kit || !kit->row || index >= kit->count) return;
+
+    kit->active = index;
+
+    /* Walk the destinations in order and repaint each one's ink. The bar owns
+     * its children, so this is safe to call as often as a tab changes. */
+    uint32_t i = 0;
+    for(vqg_node_t * tab = kit->row->first; tab; tab = tab->next, i++) {
+        bool on = (i == index);
+        vqg_color_t ink = on ? vqg_color_of(VQG_ROLE_ACCENT)
+                             : vqg_color_of(VQG_ROLE_INK_FAINT);
+        for(vqe_node_t * child = tab->first; child; child = child->next) {
+            child->style.text = ink;
+        }
+    }
+}
+
+
 
 vqg_header_kit_t vqg_kit_header(vqg_node_t * parent,
                                 const char * eyebrow,

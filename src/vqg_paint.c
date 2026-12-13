@@ -169,7 +169,7 @@ void vqg_paint_surface(vqg_node_t * node, vqg_depth_t depth)
         look->surface_arg = (uint8_t)depth;
     }
 
-    int32_t pad = vqg_gap(VQG_GAP_LG);
+    int32_t pad = vqg_metric(VQG_PAD_CARD);
     vqg_color_t fill = vqg_color_of(VQG_ROLE_SURFACE);
 
     node->style.radius = (int16_t)radius_for(VQG_RADIUS_LG);
@@ -182,6 +182,7 @@ void vqg_paint_surface(vqg_node_t * node, vqg_depth_t depth)
         case VQG_DEPTH_SUNKEN:
             fill = vqg_color_of(VQG_ROLE_SURFACE_LO);
             node->style.radius = (int16_t)radius_for(VQG_RADIUS_MD);
+            /* A well is a small inset, not a card: it keeps the tight pad. */
             pad = vqg_gap(VQG_GAP_MD);
             break;
 
@@ -401,9 +402,18 @@ static void apply_action(vqg_node_t * node, vqg_action_t variant, vqg_tone_t ton
     node->style.border_w = 0;
     node->style.border_opa = 255;
     node->style.radius = (int16_t)radius_for(action_radius_role());
-    node->style.pad_left = node->style.pad_right = (int16_t)vqg_gap(VQG_GAP_LG);
+    node->style.pad_left = node->style.pad_right =
+        (int16_t)vqg_metric(VQG_PAD_ACTION);
     node->style.pad_top = node->style.pad_bottom = (int16_t)vqg_gap(VQG_GAP_SM);
+    /* Draw at 44 (the middle of the 40–48 range a button is meant to look
+     * like) and reach 48 with a hit margin, rather than drawing 48 and making
+     * every dense action row look loose. TOUCH is a floor, so a skin that
+     * wants a 52 px button is untouched by this. */
     node->style.min_h = 44;
+    {
+        int32_t target = vqg_metric(VQG_TOUCH);
+        node->hit_pad = (int16_t)(target > 44 ? (target - 44) / 2 : 0);
+    }
     node->style.w = VQE_SIZE_CONTENT;
     node->style.h = VQE_SIZE_CONTENT;
     node->style.shadow_w = 0;
@@ -683,6 +693,8 @@ static void apply_field(vqg_node_t * node)
     node->style.border_opa = 255;
     node->style.accent = vqg_color_of(VQG_ROLE_ACCENT);
     node->style.pad_top = node->style.pad_bottom = (int16_t)vqg_gap(VQG_GAP_SM);
+    /* A field keeps the medium pad: its border already separates text from the
+     * edge, so it needs less slack than a borderless button beside it. */
     node->style.pad_left = node->style.pad_right = (int16_t)vqg_gap(VQG_GAP_MD);
 }
 

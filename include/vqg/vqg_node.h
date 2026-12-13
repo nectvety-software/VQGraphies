@@ -130,6 +130,19 @@ void vqg_node_clips(vqg_node_t * node, bool clip);
 /** Share of leftover space along the flow axis (0 = natural, 1 = fill). */
 void vqg_node_grow(vqg_node_t * node, bool grow);
 
+/**
+ * Grow the tap area by @p px on every side, without moving anything.
+ *
+ * A control is often drawn smaller than it should be touched — a 44 px button
+ * in a dense row still needs a 48 px target. Wrapping it in a padded container
+ * would change the layout; this only enlarges the hit rectangle, so the
+ * picture stays tight and the tap stays reliable. The value is a *margin*, not
+ * a size: `vqg_node_hitbox(btn, 2)` makes a 44 px button a 48 px target.
+ *
+ * Overlaps resolve topmost-first, the same as the drawing order.
+ */
+void vqg_node_hitbox(vqg_node_t * node, int32_t px);
+
 /*============================================================================
  * FLOW (lay out children in a line)
  *===========================================================================*/

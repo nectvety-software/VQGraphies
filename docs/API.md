@@ -23,7 +23,9 @@ typedef vqe_color_t vqg_color_t;
 - `vqg_type_t`: `DISPLAY`, `TITLE`, `SUBTITLE`, `BODY`, `LABEL`, `CAPTION`,
   `COUNT`.
 - `vqg_metric_t`: `GAP_XS/SM/MD/LG/XL`, `RADIUS_SM/MD/LG/PILL`,
-  `STROKE_HAIR/THICK`, `ELEV_SM/MD/LG`, `COUNT`.
+  `STROKE_HAIR/THICK`, `ELEV_SM/MD/LG`, then the **frame** roles
+  `MARGIN`, `PAD_CARD`, `PAD_ACTION`, `TOUCH`, `BAR_STATUS`, `BAR_TOP`,
+  `BAR_BOTTOM`, `COUNT`.
 - `vqg_depth_t`: `SUNKEN`, `FLAT`, `RAISED`, `FLOATING`.
 - `vqg_action_t`: `SOLID`, `OUTLINE`, `GHOST`, `COUNT`.
 - `vqg_flow_t`: `ROW`, `COLUMN`.
@@ -78,6 +80,7 @@ void vqg_node_scrolls(vqg_node_t * node, bool vertical);
 void vqg_node_elastic(vqg_node_t * node, int32_t give, int32_t resist);
 void vqg_node_clips(vqg_node_t * node, bool clip);
 void vqg_node_grow(vqg_node_t * node, bool grow);
+void vqg_node_hitbox(vqg_node_t * node, int32_t px);   /* tap area margin */
 
 void vqg_node_flow(vqg_node_t * node, vqg_flow_t flow,
                    vqg_align_t main, vqg_align_t cross, int32_t gap);
@@ -215,6 +218,27 @@ bool        vqg_is_dark(void);
 `vqg/vqg_kit.h`
 
 ```c
+/* Chrome: three bars, each independently created and dropped. Heights come
+ * from BAR_STATUS / BAR_TOP / BAR_BOTTOM, side padding from MARGIN. */
+vqg_status_kit_t    vqg_kit_status(vqg_node_t * parent, const char * clock,
+                                   const char * status, int32_t inset);
+void                vqg_kit_status_say(vqg_status_kit_t * kit, const char * clock,
+                                       const char * status);
+
+vqg_topbar_kit_t    vqg_kit_topbar(vqg_node_t * parent, const char * title,
+                                   const char * back_glyph);
+void                vqg_kit_topbar_say(vqg_topbar_kit_t * kit, const char * title);
+vqg_node_t *        vqg_kit_topbar_action(vqg_topbar_kit_t * kit,
+                                          const char * glyph,
+                                          vqg_tap_cb_t cb, void * user);
+
+vqg_bottomtab_kit_t vqg_kit_bottomtab(vqg_node_t * parent, uint32_t count);
+vqg_tab_kit_t       vqg_kit_tab_add(vqg_bottomtab_kit_t * kit, uint32_t index,
+                                    const char * glyph, const char * label,
+                                    vqg_tap_cb_t cb, void * user);
+void                vqg_kit_bottomtab_select(vqg_bottomtab_kit_t * kit,
+                                             uint32_t index);
+
 vqg_header_kit_t vqg_kit_header(vqg_node_t * parent, const char * eyebrow,
                                 const char * title, const char * chip_text,
                                 vqg_tone_t chip_tone);
