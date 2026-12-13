@@ -50,6 +50,22 @@ typedef struct {
     int16_t glass;
     /** How strongly the frosted sample replaces the surface's own fill. */
     uint8_t glass_opa;
+
+    /**
+     * true: a pill shape scale — actions take the pill radius and fields the
+     * small one.
+     *
+     * A button and a text field are both "a medium-radius box" in this
+     * vocabulary, but they are not the same shape in every design language —
+     * Material 3 fills a field with a 4 dp corner and a button with a full
+     * pill. Without this flag one skin would have to compromise both.
+     *
+     * Both halves read this one flag deliberately: a 4 dp field only reads as
+     * intentional beside a pill, so making it unconditional would reshape
+     * fields in skins that never asked for it. Chips and switches are already
+     * pills and are unaffected.
+     */
+    bool pill_actions;
 } vqg_shape_traits_t;
 
 /**
@@ -78,6 +94,8 @@ const vqg_skin_t * vqg_skin_preset_graphite(void); /**< dark, neutral, minimal  
 const vqg_skin_t * vqg_skin_preset_paper(void);    /**< light, warm, editorial   */
 const vqg_skin_t * vqg_skin_preset_terminal(void); /**< black, mono, squared     */
 const vqg_skin_t * vqg_skin_preset_glass(void);    /**< frosted panes, light     */
+const vqg_skin_t * vqg_skin_preset_material(void); /**< Material 3, tonal        */
+const vqg_skin_t * vqg_skin_preset_material_night(void); /**< M3 dark scheme     */
 
 /** Number of built-in presets, and indexed access (0-based). */
 uint32_t           vqg_skin_preset_count(void);

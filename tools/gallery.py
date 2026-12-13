@@ -17,7 +17,8 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "out"
 
-SKINS = ["aurora", "ember", "graphite", "paper", "terminal", "glass"]
+SKINS = ["aurora", "ember", "graphite", "paper", "terminal", "glass",
+         "material", "material-night"]
 
 HEAD = """<!doctype html><html lang=en><head><meta charset=utf-8>
 <title>VQGraphies gallery</title>
@@ -35,7 +36,7 @@ HEAD = """<!doctype html><html lang=en><head><meta charset=utf-8>
   figcaption b{color:#cdd4e2;font-weight:600}
   code{background:#1d2230;padding:1px 5px;border-radius:4px;font-size:12px}
 </style></head><body>
-<h1>VQGraphies &mdash; six skins, one layout description</h1>
+<h1>VQGraphies &mdash; eight skins, one layout description</h1>
 <p class=s>Rendered headlessly by the VQE engine at 720&times;1280 with <code>tools/shot.c</code>. The same code runs for every panel; only the worn skin differs. <code>glass</code> is the odd one out: its raised surfaces sample a blurred backdrop, which <code>shot.c</code> supplies through <code>vqe_display_set_backdrop</code> so the panes have something to refract.</p>
 """
 

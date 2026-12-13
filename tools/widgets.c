@@ -63,7 +63,12 @@ static void run_skin(const vqg_skin_t * skin, vqe_display_t * disp)
           "solid action uses the accent fill");
     check(same(solid->style.text, vqg_color_of(VQG_ROLE_ON_ACCENT)),
           "solid action uses on-accent ink");
-    check(solid->style.radius == (squared ? 0 : vqg_radius(VQG_RADIUS_MD)),
+    /* A pill-action skin (Material 3) uses the pill radius instead. Assert
+     * against what the skin actually declares, so the check still has teeth:
+     * a wrong radius fails in every skin. */
+    vqg_metric_t want_role = skin->shape.pill_actions ? VQG_RADIUS_PILL
+                                                      : VQG_RADIUS_MD;
+    check(solid->style.radius == (squared ? 0 : vqg_radius(want_role)),
           "solid action radius follows the skin");
 
     vqg_node_t * outline = vqg_node_action(sheet, "Rollback",
@@ -126,6 +131,19 @@ static void run_skin(const vqg_skin_t * skin, vqe_display_t * disp)
     vqg_node_t * shell = box_in.field ? box_in.field->parent : NULL;
     check(shell && same(shell->style.border, vqg_color_of(VQG_ROLE_NEGATIVE)),
           "invalid field turns its edge negative");
+
+    /* A field's corner is tied to whether the skin pairs it with a pill
+     * action: those systems draw a 4 dp field beside a round button, and the
+     * contrast is the point. Every other skin keeps the medium radius it was
+     * designed around. Asserting this both ways means neither value can drift
+     * unnoticed — the unconditional-small version of this rule reshaped every
+     * field in six skins and no gate noticed. */
+    if(shell) {
+        vqg_metric_t want_field = skin->shape.pill_actions ? VQG_RADIUS_SM
+                                                          : VQG_RADIUS_MD;
+        check(shell->style.radius == (squared ? 0 : vqg_radius(want_field)),
+              "field radius follows the skin");
+    }
 
     /* ---- Picker ---- */
     vqg_picker_view_t pick = vqg_picker_new(sheet, "REGION",

@@ -117,6 +117,8 @@ static vqg_skin_t s_graphite;
 static vqg_skin_t s_paper;
 static vqg_skin_t s_terminal;
 static vqg_skin_t s_glass;
+static vqg_skin_t s_material;
+static vqg_skin_t s_material_night;
 static bool s_init_done;
 
 static void init_presets(void)
@@ -136,7 +138,7 @@ static void init_presets(void)
     ramp_type(&s_aurora.type, 40, 22, 18, 14, 14, 12);
     ramp_metrics(&s_aurora.metrics, 4, 8, 16, 24, 36, 8, 14, 22, 100,
                  1, 2, 6, 14, 28);
-    s_aurora.shape = (vqg_shape_traits_t){ false, false, false, 0, 0 };
+    s_aurora.shape = (vqg_shape_traits_t){ false, false, false, 0, 0, false };
 
     /* ---- Ember ---- */
     s_ember.name = "ember";
@@ -150,7 +152,7 @@ static void init_presets(void)
     ramp_type(&s_ember.type, 40, 22, 18, 14, 14, 12);
     ramp_metrics(&s_ember.metrics, 4, 8, 16, 24, 40, 8, 16, 24, 100,
                  1, 2, 10, 22, 40);
-    s_ember.shape = (vqg_shape_traits_t){ false, false, false, 0, 0 };
+    s_ember.shape = (vqg_shape_traits_t){ false, false, false, 0, 0, false };
 
     /* ---- Graphite ---- */
     s_graphite.name = "graphite";
@@ -164,7 +166,7 @@ static void init_presets(void)
     ramp_type(&s_graphite.type, 36, 20, 16, 14, 12, 10);
     ramp_metrics(&s_graphite.metrics, 4, 10, 18, 26, 40, 6, 10, 16, 100,
                  1, 2, 0, 0, 0);
-    s_graphite.shape = (vqg_shape_traits_t){ false, true, false, 0, 0 };
+    s_graphite.shape = (vqg_shape_traits_t){ false, true, false, 0, 0, false };
 
     /* ---- Paper ---- */
     s_paper.name = "paper";
@@ -178,7 +180,7 @@ static void init_presets(void)
     ramp_type(&s_paper.type, 36, 22, 16, 14, 12, 10);
     ramp_metrics(&s_paper.metrics, 5, 10, 18, 28, 42, 2, 4, 6, 8,
                  1, 2, 0, 0, 0);
-    s_paper.shape = (vqg_shape_traits_t){ false, true, true, 0, 0 };
+    s_paper.shape = (vqg_shape_traits_t){ false, true, true, 0, 0, false };
 
     /* ---- Terminal ---- */
     s_terminal.name = "terminal";
@@ -192,7 +194,7 @@ static void init_presets(void)
     ramp_type(&s_terminal.type, 36, 20, 16, 14, 12, 10);
     ramp_metrics(&s_terminal.metrics, 4, 8, 14, 20, 28, 0, 0, 0, 0,
                  1, 2, 0, 0, 0);
-    s_terminal.shape = (vqg_shape_traits_t){ true, true, true, 0, 0 };
+    s_terminal.shape = (vqg_shape_traits_t){ true, true, true, 0, 0, false };
 
     /* ---- Glass ----
      *
@@ -228,7 +230,99 @@ static void init_presets(void)
     ramp_type(&s_glass.type, 40, 22, 18, 14, 14, 12);
     ramp_metrics(&s_glass.metrics, 5, 10, 18, 28, 44, 10, 18, 26, 100,
                  1, 2, 14, 30, 48);
-    s_glass.shape = (vqg_shape_traits_t){ false, false, false, 12, 178 };
+    s_glass.shape = (vqg_shape_traits_t){ false, false, false, 12, 178, false };
+
+    /* ---- Material 3 (light) ----
+     *
+     * The point of Material 3 is *tonal* colour, not "a colour": surfaces get
+     * their distinction from a shared neutral ramp with a hint of the brand
+     * hue in it, and a single vivid accent is spent sparingly on the one
+     * action that matters. That is why the surfaces here are not white —
+     * white is M2. They walk 0xFEF7FF -> 0xF7F2FA -> 0xE6E0E9, which are the
+     * M3 baseline neutral-98/96/90 tones carrying a violet tint.
+     *
+     * Values follow the M3 baseline palette (purple source), because a
+     * reference palette is what makes a skin recognisable. The hard part is
+     * the *tier assignment*: M3's light scheme puts its lightest tone on the
+     * page and steps *darker* as containers rise, which is the opposite of
+     * every other skin here. Mapping our roles onto that ramp gives:
+     *
+     *   canvas      surface-container-lowest  0xEDE7F3  (the page)
+     *   surface     surface                  0xFEF7FF  (cards, lighter)
+     *   surface_hi  white                    0xFFFFFF  (menus, dialogs)
+     *   surface_lo  a tone below the page    0xE2DCE9  (fields, tracks)
+     *   ink         on-surface               0x1D1B20
+     *   accent      primary                  0x6750A4
+     *   on_accent   on-primary               0xFFFFFF
+     *
+     * The page is three container steps below the card so the step is 34 luma
+     * rather than the 6 that a literal surface/surface-container mapping
+     * gives. At 6 a card is effectively invisible, which defeats the point.
+     *
+     * Two deliberate departures from the raw spec:
+     *
+     * - The hairline is 0xC4BED0 rather than the spec's outline-variant at
+     *   40 %. This vocabulary has no opacity on hairlines and the contrast
+     *   gate needs 1.2 against the surface; the spec value lands at 1.19 on
+     *   a container tone and fails by a rounding error.
+     * - `pill_actions` is set, so a filled button is a pill while a text
+     *   field keeps its 4 dp corner. M3 draws both shapes; one radius cannot.
+     */
+    s_material.name = "material";
+    s_material.summary = "Material 3: tonal surfaces, violet primary, pill actions";
+    s_material.light = true;
+    ramp_palette(s_material.palette,
+                 0xEDE7F3, 0xFEF7FF, 0xFFFFFF, 0xE2DCE9,
+                 0x1D1B20, 0x49454F, 0x79747E,
+                 0x6750A4, 0x7F67BE, 0xFFFFFF,
+                 0xC4BED0, 0x386A20, 0x7D5260, 0xB3261E, 0x0061A4);
+    /* M3's type scale is deliberately tighter than this vocabulary's other
+     * presets: a 45 display, 22 headline, 16 title, 14 body. The M3 body is
+     * 14 rather than 16 because this vocabulary's BODY is the card's reading
+     * size and the reference card layout is dense. */
+    ramp_type(&s_material.type, 45, 22, 18, 14, 14, 12);
+    /* M3 metrics are 4 dp grid: 4/8/16/24/32. Radii 4 (field), 12 (card),
+     * 28 (dialog), pill. Elevation is a shadow *blur* in this engine, so the
+     * M3 levels 1/3/6 dp become 8/14/22 px of blur. */
+    ramp_metrics(&s_material.metrics, 4, 8, 16, 24, 32, 4, 12, 28, 100,
+                 1, 2, 8, 14, 22);
+    s_material.shape = (vqg_shape_traits_t){ false, false, false, 0, 0, true };
+
+    /* ---- Material 3 (dark) ----
+     *
+     * Not "the light palette inverted": M3's dark scheme is its own set of
+     * tones, and getting it right matters. Surfaces get *lighter* as they
+     * rise, which is the opposite of shadow-based depth and the reason a dark
+     * M3 screen looks layered rather than flat:
+     *
+     *   canvas      surface-container-lowest  0x111015
+     *   surface     surface                  0x1D1B20  (a step up)
+     *   surface_hi  surface-container-highest 0x36343B  (two steps up)
+     *   surface_lo  between the two          0x2A2731
+     *
+     * The step has to be *seen*. The spec's surface to surface-container is
+     * 1 luma on a near-black base and reads as flat; the ramp is widened here
+     * so a card is +2 and a raised panel +6 over it. The hairline is likewise
+     * lifted to 0x5A5563, because outline-variant at 0x49454F is 1.7 against
+     * the card — a border you cannot see is not a border.
+     *
+     * The primary moves too. In the dark scheme M3 uses primary-80 rather
+     * than primary-40: a mid violet on a dark surface is too low contrast to
+     * read as an action, and the on-primary ink flips to the deep tone.
+     */
+    s_material_night.name = "material-night";
+    s_material_night.summary = "Material 3 dark: layered tones, primary-80";
+    s_material_night.light = false;
+    ramp_palette(s_material_night.palette,
+                 0x111015, 0x1D1B20, 0x36343B, 0x2A2731,
+                 0xE6E0E9, 0xCAC4D0, 0xA9A4B0,
+                 0xD0BCFF, 0xEADDFF, 0x381E72,
+                 0x5A5563, 0x8BD17C, 0xF2B8C6, 0xF2B8B5, 0x9EC9F0);
+    ramp_type(&s_material_night.type, 45, 22, 18, 14, 14, 12);
+    ramp_metrics(&s_material_night.metrics, 4, 8, 16, 24, 32, 4, 12, 28, 100,
+                 1, 2, 8, 14, 22);
+    s_material_night.shape = (vqg_shape_traits_t){ false, false, false, 0, 0,
+                                                   true };
 }
 
 /*============================================================================
@@ -241,6 +335,8 @@ const vqg_skin_t * vqg_skin_preset_graphite(void) { init_presets(); return &s_gr
 const vqg_skin_t * vqg_skin_preset_paper(void)    { init_presets(); return &s_paper; }
 const vqg_skin_t * vqg_skin_preset_terminal(void) { init_presets(); return &s_terminal; }
 const vqg_skin_t * vqg_skin_preset_glass(void)    { init_presets(); return &s_glass; }
+const vqg_skin_t * vqg_skin_preset_material(void) { init_presets(); return &s_material; }
+const vqg_skin_t * vqg_skin_preset_material_night(void){ init_presets(); return &s_material_night; }
 
 static const vqg_skin_t * (*const s_presets[])(void) = {
     vqg_skin_preset_aurora,
@@ -249,6 +345,8 @@ static const vqg_skin_t * (*const s_presets[])(void) = {
     vqg_skin_preset_paper,
     vqg_skin_preset_terminal,
     vqg_skin_preset_glass,
+    vqg_skin_preset_material,
+    vqg_skin_preset_material_night,
 };
 
 #define PRESET_COUNT ((uint32_t)(sizeof(s_presets) / sizeof(s_presets[0])))

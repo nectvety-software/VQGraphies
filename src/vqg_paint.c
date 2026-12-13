@@ -79,6 +79,13 @@ void vqg__look_clear(vqg_node_t * node)
 static bool skin_is_flat(void)     { return vqg_skin_current()->shape.flat; }
 static bool skin_is_squared(void)  { return vqg_skin_current()->shape.squared; }
 
+/** Radius for an action button: a pill where the skin asks for one. */
+static vqg_metric_t action_radius_role(void)
+{
+    return vqg_skin_current()->shape.pill_actions ? VQG_RADIUS_PILL
+                                                  : VQG_RADIUS_MD;
+}
+
 /** Frosted-backdrop radius of the current skin, 0 when it is opaque. */
 static int32_t vqg__glass_radius(void)
 {
@@ -393,7 +400,7 @@ static void apply_action(vqg_node_t * node, vqg_action_t variant, vqg_tone_t ton
     node->style.bg_opa = 0;
     node->style.border_w = 0;
     node->style.border_opa = 255;
-    node->style.radius = (int16_t)radius_for(VQG_RADIUS_MD);
+    node->style.radius = (int16_t)radius_for(action_radius_role());
     node->style.pad_left = node->style.pad_right = (int16_t)vqg_gap(VQG_GAP_LG);
     node->style.pad_top = node->style.pad_bottom = (int16_t)vqg_gap(VQG_GAP_SM);
     node->style.min_h = 44;
@@ -663,7 +670,14 @@ static void apply_field(vqg_node_t * node)
 {
     node->style.bg = vqg_color_of(VQG_ROLE_SURFACE_LO);
     node->style.bg_opa = 255;
-    node->style.radius = (int16_t)radius_for(VQG_RADIUS_MD);
+    /* Fields take the *small* radius where the skin pairs them with a pill
+     * action. In that kind of system a field is a 4 dp corner while the button
+     * beside it is fully round, and the contrast between the two is most of
+     * what makes the system legible. Skins without pill actions keep the
+     * medium radius they were designed around — changing it there would
+     * reshape every field in six skins for no reason. */
+    node->style.radius = (int16_t)radius_for(
+        vqg_skin_current()->shape.pill_actions ? VQG_RADIUS_SM : VQG_RADIUS_MD);
     node->style.border_w = (int16_t)vqg_metric(VQG_STROKE_HAIR);
     node->style.border = hairline();
     node->style.border_opa = 255;

@@ -27,10 +27,15 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
 
 ## What it does
 
-- **Six built-in skins**, all driven from one layout: `aurora` (light, cool
+- **Eight built-in skins**, all driven from one layout: `aurora` (light, cool
   indigo), `ember` (dark, warm amber), `graphite` (dark neutral, flat),
-  `paper` (warm off-white, editorial), `terminal` (black, phosphor, squared)
-  and `glass` (frosted panes over a blurred backdrop).
+  `paper` (warm off-white, editorial), `terminal` (black, phosphor, squared),
+  `glass` (frosted panes over a blurred backdrop), and `material` /
+  `material-night` (Material 3: tonal ramps, violet primary, pill actions).
+- **A design language, not a colour scheme.** `material` is the proof: it
+  shares no layout code with the others yet gets a tonal surface ramp, 4 dp
+  fields beside pill buttons, and a dark scheme where surfaces get *lighter*
+  as they rise. See [Material 3](docs/MATERIAL3.md).
 - **Liquid Glass as a trait, not a theme.** A skin with `shape.glass` set
   paints every raised surface as a real pane: a separable-blur sample of the
   backdrop, a light tint, and a specular rim band. The host supplies the
@@ -60,6 +65,7 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
 | [`docs/GUIDE.md`](docs/GUIDE.md) | Task guide: build, display, layout, components, skins |
 | [`docs/API.md`](docs/API.md) | Function reference by header |
 | [`docs/ENGINE.md`](docs/ENGINE.md) | The VQE engine: nodes, layout, draw, fonts, widgets, input |
+| [`docs/MATERIAL3.md`](docs/MATERIAL3.md) | Material 3: the tonal model, token mapping, prompt |
 | [`docs/QEAF.md`](docs/QEAF.md) | QEAFIVELS: 18 components, themes, sizes, states, usage |
 
 

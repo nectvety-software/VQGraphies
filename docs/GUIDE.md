@@ -205,7 +205,8 @@ vqg_skin_wear_skin(my_skin);       /* by pointer; enrol first */
 vqg_skin_cycle(1);                 /* next preset */
 ```
 
-Six presets: `aurora`, `ember`, `graphite`, `paper`, `terminal`, `glass`.
+Eight presets: `aurora`, `ember`, `graphite`, `paper`, `terminal`, `glass`,
+`material`, `material-night`.
 
 ### Glass
 
@@ -238,6 +239,34 @@ mine = *vqg_skin_preset_aurora();
 mine.shape.glass = 14;      /* px of blur; 0 keeps the skin opaque */
 mine.shape.glass_opa = 178; /* how hard the blur overrides the fill */
 ```
+
+### Material 3
+
+`material` and `material-night` are the same scheme in two polarities, built
+from Material 3's tonal palettes. Two things make them read as M3:
+
+Raising a surface moves it *away* from the page in lightness. In the light
+scheme the page is the lowest container and cards are lighter; in the dark
+scheme the page is near-black and cards are lighter too. If you edit the
+palette, keep that step at least 12 luma or the depth reads flat.
+
+Actions are pills while fields are nearly square. That split cannot be
+expressed with a single radius, so the skin carries one trait for it:
+
+```c
+mine = *vqg_skin_preset_material();
+mine.shape.pill_actions = true;  /* solid actions take RADIUS_PILL */
+```
+
+With `pill_actions` off, an action takes `RADIUS_MD` like every other control —
+which is right for the six palette skins and wrong for M3. The trait also
+governs the field: with it set a field is `RADIUS_SM` (4 dp), because a 4 dp
+field next to a pill button *is* the M3 signature; with it clear the field
+keeps `RADIUS_MD`. Both halves read the same flag on purpose — a small field
+only means something beside a pill, and applying it unconditionally would
+reshape fields in every skin. `docs/MATERIAL3.md` covers the token mapping,
+the reasoning behind each tier, and where the presets deliberately depart from
+the specification.
 
 ### Custom skin
 
