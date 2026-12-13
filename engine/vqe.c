@@ -908,8 +908,15 @@ static void place(vqe_node_t * n, int32_t x, int32_t y, int32_t w, int32_t h)
     if(n->flags & VQE_FLAG_SCROLL) {
         int32_t max_scroll = n->content_h - content_h;
         if(max_scroll < 0) max_scroll = 0;
-        if(n->scroll_y < 0) n->scroll_y = 0;
-        if(n->scroll_y > max_scroll) n->scroll_y = max_scroll;
+
+        /* The elastic room past either end is part of the layout budget, not
+         * an error: layout runs every frame, so clamping to the hard limits
+         * here would erase an overscroll before it could spring back. The
+         * scroller owns the real limits; layout only bounds the excursion. */
+        int32_t room = n->style.overscroll ? n->style.overscroll
+                                           : VQE_OVERSCROLL_DEFAULT;
+        if(n->scroll_y < -room) n->scroll_y = -room;
+        if(n->scroll_y > max_scroll + room) n->scroll_y = max_scroll + room;
     }
     else {
         n->scroll_y = 0;

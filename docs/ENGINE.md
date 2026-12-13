@@ -253,6 +253,52 @@ one extra multiply per pixel inside a clipped subtree.
   `vqe_input_focus_activate` (Enter) taps or toggles the focused node. There is
   no multi-touch.
 
+## Scroll feel
+
+A pointer down anywhere inside a `VQE_FLAG_SCROLL` node arms a drag. That
+includes the gaps between rows and the empty space past the last one, because
+`vqe_node_hit` only returns nodes that handle clicks and a finger does not care
+where the rows end.
+
+The drag is armed on press but **committed** only once the pointer has moved
+`VQE_DRAG_SLOP` (5 px). A press-and-release inside the slop still calls
+`on_tap`, so a list of buttons stays a list of buttons. Once committed, the
+release skips `on_tap` entirely.
+
+Three behaviours, all stepped from `vqe_tick` against wall time:
+
+| | |
+|---|---|
+| **attachment** | inside the limits the content moves exactly as far as the finger — `scroll_y -= dy`, no easing, no lag |
+| **momentum** | the last drag samples set a velocity (smoothed 60/40 against the previous one); on release anything above `VQE_FLICK_MIN_SPEED` (120 px/s) coasts and decays |
+| **elasticity** | past either limit only the part of the movement beyond the limit is scaled by `overscroll_resist`, capped at `overscroll` px; on release it springs back |
+
+Two details worth knowing because they are easy to get wrong:
+
+- **Friction integrates.** Distance per step is the exact integral
+  `v0/k * (1 - e^(-k*dt))`, not `v_new * dt`. The latter under-counts by an
+  amount that depends on the step size, so the same flick travels further at
+  60 Hz than at 30 Hz. With the integral the landing point agrees to ~1 %.
+- **Resistance is per step.** Scaling the *absolute* overscroll offset each
+  step makes the pull converge on a value short of the cap, so a hard pull
+  feels like it barely moves. Only the increment is scaled.
+
+```c
+n->style.overscroll = 0;      /* hard stop at the limit */
+n->style.overscroll = 48;     /* default give */
+n->style.overscroll_resist = 255;  /* no resistance: tracks 1:1 */
+n->style.overscroll_resist = 64;   /* heavy, rubbery */
+
+vqe_scroll_flick(node, 1200.0f);  /* throw it programmatically */
+vqe_scroll_settle(node);          /* ease back inside the limits */
+vqe_scroll_stop(node);            /* freeze */
+vqe_scroll_velocity(node);        /* px/s, 0 at rest */
+```
+
+`vqe_layout` bounds `scroll_y` to `-overscroll .. max + overscroll` rather than
+to the hard limits. Layout runs every frame, so clamping to the hard limits
+there would erase an overscroll before it could spring back.
+
 ## Ownership
 
 - The application owns nodes and deletes the root with `vqe_node_delete`.

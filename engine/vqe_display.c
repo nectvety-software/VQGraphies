@@ -5,6 +5,7 @@
 
 #include "vqe_internal.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -24,6 +25,7 @@ struct vqe_display {
 
 static void popup_close(void);
 static void anim_update(void);
+static void scroll_step(uint32_t dt);
 
 vqe_display_t * vqe_display_create(int32_t w, int32_t h, uint32_t * fb)
 {
@@ -178,6 +180,7 @@ void vqe_tick(uint32_t ms)
 {
     s_time += ms;
     anim_update();
+    scroll_step(ms);
 
     for(int i = 0; i < VQE_TIMERS; i++) {
         vqe_timer_slot_t * t = &s_timers[i];
@@ -214,6 +217,310 @@ void vqe_timer_cancel(int32_t id)
 }
 
 /*============================================================================
+ * SCROLL FEEL
+ *
+ * Three things make a list feel like it is made of matter rather than
+ * numbers, and all three were missing:
+ *
+ *   attachment  - a drag moves the content 1:1, so it tracks the finger
+ *   momentum    - letting go keeps the content moving and slowing down
+ *   elasticity  - pulling past either end resists, then springs back
+ *
+ * Everything here is stepped from vqe_tick against real elapsed time, so the
+ * feel does not change with the frame rate.
+ *===========================================================================*/
+
+#define VQE_SCROLLERS 8
+
+typedef struct {
+    vqe_node_t * node;
+    float        velocity;    /**< px/s, positive = scrolling down      */
+    float        accum;       /**< sub-pixel carry for velocity         */
+    bool         flinging;
+    bool         settling;
+} scroller_t;
+
+static scroller_t s_scrollers[VQE_SCROLLERS];
+
+/* The drag in progress. */
+static vqe_node_t * s_drag_node;
+static int32_t      s_drag_last_y;
+static int32_t      s_drag_total;      /**< distance, for tap-vs-drag */
+static bool         s_drag_active;     /**< passed the slop           */
+static uint32_t     s_drag_last_ms;
+static float        s_drag_velocity;
+static float        s_drag_accum;      /**< px carried between samples */
+
+static scroller_t * scroller_for(vqe_node_t * n)
+{
+    scroller_t * free_slot = NULL;
+
+    for(int i = 0; i < VQE_SCROLLERS; i++) {
+        if(s_scrollers[i].node == n && n) return &s_scrollers[i];
+        if(!s_scrollers[i].node && !free_slot) free_slot = &s_scrollers[i];
+    }
+    if(!n) return NULL;
+    if(!free_slot) {
+        /* Evict the one that is closest to rest. */
+        free_slot = &s_scrollers[0];
+        for(int i = 1; i < VQE_SCROLLERS; i++)
+            if(fabsf(s_scrollers[i].velocity) < fabsf(free_slot->velocity))
+                free_slot = &s_scrollers[i];
+    }
+    memset(free_slot, 0, sizeof(*free_slot));
+    free_slot->node = n;
+    return free_slot;
+}
+
+static int32_t scroll_limit(vqe_node_t * n)
+{
+    int32_t view_h = n->h - n->style.pad_top - n->style.pad_bottom;
+    int32_t max_scroll = n->content_h - view_h;
+    return max_scroll > 0 ? max_scroll : 0;
+}
+
+void vqe_scroll_stop(vqe_node_t * n)
+{
+    if(!n) return;
+    /* Stopping a node that never moved must not take a scroller slot: the
+     * table is small and a press arms this on every touch. */
+    for(int i = 0; i < VQE_SCROLLERS; i++) {
+        if(s_scrollers[i].node != n) continue;
+        s_scrollers[i].flinging = false;
+        s_scrollers[i].settling = false;
+        s_scrollers[i].velocity = 0.0f;
+        s_scrollers[i].accum = 0.0f;
+        return;
+    }
+}
+
+void vqe_scroll_flick(vqe_node_t * n, float velocity)
+{
+    if(!n || !(n->flags & VQE_FLAG_SCROLL)) return;
+
+    scroller_t * s = scroller_for(n);
+    s->velocity = velocity;
+    s->accum = 0.0f;
+    s->flinging = fabsf(velocity) >= VQE_FLICK_MIN_SPEED;
+    s->settling = false;
+}
+
+void vqe_scroll_settle(vqe_node_t * n)
+{
+    if(!n) return;
+
+    /* Nothing to settle if it is already inside its limits and at rest. */
+    int32_t limit = scroll_limit(n);
+    if(n->scroll_y >= 0 && n->scroll_y <= limit && vqe_scroll_velocity(n) == 0.0f) {
+        vqe_scroll_stop(n);
+        return;
+    }
+
+    scroller_t * s = scroller_for(n);
+    s->flinging = false;
+    s->velocity = 0.0f;
+    s->settling = true;
+}
+
+float vqe_scroll_velocity(vqe_node_t * n)
+{
+    if(!n) return 0.0f;
+    for(int i = 0; i < VQE_SCROLLERS; i++)
+        if(s_scrollers[i].node == n) return s_scrollers[i].velocity;
+    return 0.0f;
+}
+
+/**
+ * Step every scroller by @p dt milliseconds.
+ *
+ * Called from vqe_tick, so motion advances with wall time rather than with
+ * frames. Two behaviours per step:
+ *
+ *   fling     decelerate by VQE_FLICK_FRICTION and stop when slow
+ *   settle    ease back inside the limits; a small overshoot uses a spring,
+ *             a large one would be sluggish, so it eases instead
+ */
+static void scroll_step(uint32_t dt)
+{
+    if(dt == 0) return;
+
+    float secs = (float)dt / 1000.0f;
+
+    for(int i = 0; i < VQE_SCROLLERS; i++) {
+        scroller_t * s = &s_scrollers[i];
+        if(!s->node) continue;
+
+        int32_t max_scroll = scroll_limit(s->node);
+
+        if(s->flinging) {
+            /* Exponential decay: velocity loses a fraction of itself, which is
+             * what real friction looks like.
+             *
+             * Distance is the exact integral of v0*e^(-k*t) over the step,
+             * not v_new*dt. Summing the decayed velocity biases the result
+             * low, and by an amount that depends on the step size — the same
+             * flick would travel further at 60 Hz than at 30 Hz. */
+            float damp = expf(-VQE_FLICK_FRICTION * secs);
+            float dist = (s->velocity / VQE_FLICK_FRICTION) * (1.0f - damp);
+
+            s->velocity *= damp;
+            s->accum += dist;
+
+            int32_t step = (int32_t)s->accum;
+            if(step != 0) {
+                s->accum -= (float)step;
+                int32_t y = s->node->scroll_y + step;
+
+                /* Running into a limit kills the momentum rather than
+                 * bouncing, which is what a drag-to-scroll list should do. */
+                if(y < 0) { y = 0; s->flinging = false; s->velocity = 0.0f; }
+                if(y > max_scroll) {
+                    y = max_scroll;
+                    s->flinging = false;
+                    s->velocity = 0.0f;
+                }
+                s->node->scroll_y = y;
+            }
+
+            if(fabsf(s->velocity) < 8.0f || !s->flinging) {
+                s->flinging = false;
+                s->velocity = 0.0f;
+            }
+        }
+
+        if(s->settling) {
+            int32_t y = s->node->scroll_y;
+            int32_t target = y < 0 ? 0 : (y > max_scroll ? max_scroll : y);
+
+            if(y == target) {
+                s->settling = false;
+            }
+            else {
+                /* Move a quarter of the remaining distance per 16 ms, which
+                 * reads as a spring without needing an integrator. */
+                float k = 1.0f - powf(0.75f, secs * 62.5f);
+                int32_t delta = (int32_t)((float)(target - y) * k);
+                if(delta == 0) delta = target > y ? 1 : -1;
+                y += delta;
+
+                if(y < 0) y = 0;
+                if(y > max_scroll) y = max_scroll;
+                s->node->scroll_y = y;
+            }
+        }
+    }
+}
+
+/** Hand a finished drag to the scroller with its release velocity. */
+static void drag_release(void)
+{
+    if(!s_drag_node) return;
+
+    int32_t limit = scroll_limit(s_drag_node);
+
+    if(fabsf(s_drag_velocity) >= VQE_FLICK_MIN_SPEED) {
+        vqe_scroll_flick(s_drag_node, s_drag_velocity);
+    }
+
+    /* Off either end: spring back regardless of how the drag ended. */
+    if(s_drag_node->scroll_y < 0 || s_drag_node->scroll_y > limit)
+        vqe_scroll_settle(s_drag_node);
+
+    s_drag_node = NULL;
+    s_drag_active = false;
+    s_drag_total = 0;
+    s_drag_velocity = 0.0f;
+    s_drag_accum = 0.0f;
+}
+
+/** Find the nearest scrollable ancestor of @p n, including @p n. */
+static vqe_node_t * scrollable_for(vqe_node_t * n)
+{
+    for(; n; n = n->parent)
+        if(n->flags & VQE_FLAG_SCROLL) return n;
+    return NULL;
+}
+
+/**
+ * Deepest scrollable node whose box contains the point.
+ *
+ * Hit testing only returns nodes that handle a click, so the gaps between
+ * rows and the empty area past the last row return nothing. A finger lands
+ * wherever it lands, though, and dragging there should still scroll the list
+ * it is sitting on.
+ */
+static vqe_node_t * scroll_at(vqe_node_t * n, int32_t x, int32_t y)
+{
+    if(!n || (n->flags & VQE_FLAG_HIDDEN)) return NULL;
+    if(x < n->x || x >= n->x + n->w) return NULL;
+    if(y < n->y || y >= n->y + n->h) return NULL;
+
+    for(vqe_node_t * c = n->last; c; c = c->prev) {
+        vqe_node_t * hit = scroll_at(c, x, y + n->scroll_y);
+        if(hit) return hit;
+    }
+    if((n->flags & VQE_FLAG_SCROLL) && scroll_limit(n) > 0) return n;
+    return NULL;
+}
+
+/**
+ * Move one scroller by a finger delta.
+ *
+ * Within the limits the content tracks the finger exactly. Past them, only
+ * the part of the movement that lies beyond the limit is scaled by
+ * overscroll_resist, and the total excursion is capped by overscroll.
+ *
+ * Resistance has to be applied per step, not to the absolute offset: scaling
+ * the whole offset each time makes the pull converge on a value short of the
+ * cap, so a hard pull feels like it barely moves.
+ */
+static void drag_scroll_by(vqe_node_t * n, int32_t dy)
+{
+    if(!n || dy == 0) return;
+
+    int32_t max_scroll = scroll_limit(n);
+    int32_t y = n->scroll_y;
+    int32_t want = y - dy;              /* finger up -> content scrolls down */
+
+    int32_t room = n->style.overscroll ? n->style.overscroll
+                                       : VQE_OVERSCROLL_DEFAULT;
+    /* 255 means no resistance at all; lower values make the pull harder. */
+    int32_t resist = n->style.overscroll_resist ? n->style.overscroll_resist
+                                               : 128;
+
+    if(want < 0) {
+        if(!n->style.overscroll) {
+            want = 0;
+        }
+        else {
+            int32_t was = y < 0 ? -y : 0;              /* already past the top */
+            int32_t now = -want;                        /* total past the top */
+            int32_t add = now - was;                    /* this step */
+            if(add < 0) add = 0;
+
+            int32_t cur = was + add * resist / 255;
+            if(cur > room) cur = room;
+            want = -cur;
+        }
+    }
+    else if(want > max_scroll) {
+        if(!n->style.overscroll) {
+            want = max_scroll;
+        }
+        else {
+            int32_t was = y > max_scroll ? y - max_scroll : 0;
+            int32_t now = want - max_scroll;
+            int32_t add = now - was;
+            if(add < 0) add = 0;
+
+            int32_t cur = was + add * resist / 255;
+            if(cur > room) cur = room;
+            want = max_scroll + cur;
+        }
+    }
+
+    n->scroll_y = want;
+}/*============================================================================
  * INPUT
  *===========================================================================*/
 
@@ -224,7 +531,6 @@ static vqe_node_t * s_popup;
 static vqe_node_t * s_popup_picker;
 static bool        s_popup_drag;
 static bool        s_popup_moved;
-static int32_t     s_popup_last_y;
 
 void vqe_input_blur(vqe_display_t * d)
 {
@@ -461,6 +767,7 @@ static void popup_open(vqe_display_t * d, vqe_node_t * picker)
     pop->style.shadow_w = 14;
     pop->style.shadow_dy = 5;
     pop->style.shadow_opa = 60;
+    pop->style.overscroll = 24;
     pop->style.pad_top = pop->style.pad_bottom = 4;
     pop->style.pad_left = pop->style.pad_right = 4;
     pop->style.w = w;
@@ -554,13 +861,32 @@ bool vqe_input_pointer(vqe_display_t * d, int32_t x, int32_t y, bool down)
     if(down && s_popup && inside(s_popup, hit)) {
         s_popup_drag = true;
         s_popup_moved = false;
-        s_popup_last_y = y;
     }
 
     if(down) {
         if(s_pressed) {
             s_pressed->flags &= ~VQE_FLAG_PRESSED;
             s_pressed = NULL;
+        }
+
+        /* A missed release must not leave the previous drag attached. */
+        s_drag_node = NULL;
+        s_drag_active = false;
+        s_drag_total = 0;
+        s_drag_velocity = 0.0f;
+        s_drag_accum = 0.0f;
+
+        /* Arm a scroll drag regardless of whether the point is on a node
+         * that handles clicks: the finger is on the list either way. */
+        {
+            vqe_node_t * sc = hit ? scrollable_for(hit)
+                                  : scroll_at(d->root, x, y);
+            if(sc && scroll_limit(sc) > 0) {
+                vqe_scroll_stop(sc);
+                s_drag_node = sc;
+                s_drag_last_y = y;
+                s_drag_last_ms = s_time;
+            }
         }
 
         if(!hit) return false;
@@ -572,19 +898,26 @@ bool vqe_input_pointer(vqe_display_t * d, int32_t x, int32_t y, bool down)
             return true;
         }
 
+        /* Everything else that sits inside a scroller can be dragged to
+         * scroll it. The drag is armed above; it is committed once the
+         * pointer has moved past VQE_DRAG_SLOP. */
+
         if(hit->kind == VQE_NODE_SWITCH || hit->kind == VQE_NODE_CHECKBOX) {
             activate(hit);
+            s_drag_node = NULL;
             return true;
         }
 
         if(hit->kind == VQE_NODE_TEXTAREA) {
             focus_on(d, hit);
+            s_drag_node = NULL;
             return true;
         }
 
         if(hit->kind == VQE_NODE_PICKER) {
             if(s_popup && s_popup_picker == hit) popup_close();
             else popup_open(d, hit);
+            s_drag_node = NULL;
             return true;
         }
 
@@ -602,13 +935,18 @@ bool vqe_input_pointer(vqe_display_t * d, int32_t x, int32_t y, bool down)
     s_popup_drag = false;
     s_popup_moved = false;
 
+    /* A real drag ends the press without a tap, and hands its speed to the
+     * scroller so the content keeps moving. */
+    bool scrolled = s_drag_active;
+    drag_release();
+
     if(s_pressed) {
         vqe_node_t * node = s_pressed;
         s_pressed = NULL;
         node->flags &= ~VQE_FLAG_PRESSED;
 
         if(node->kind == VQE_NODE_SLIDER) return true;
-        if(dragged) return true;
+        if(dragged || scrolled) return true;
         if(hit == node && node->on_tap) {
             node->on_tap(node, node->user);
             return true;
@@ -621,7 +959,6 @@ bool vqe_input_pointer(vqe_display_t * d, int32_t x, int32_t y, bool down)
 bool vqe_input_move(vqe_display_t * d, int32_t x, int32_t y)
 {
     (void)d;
-    (void)y;
 
     if(s_pressed && s_pressed->kind == VQE_NODE_SLIDER) {
         slider_from_point(s_pressed, x);
@@ -629,23 +966,54 @@ bool vqe_input_move(vqe_display_t * d, int32_t x, int32_t y)
     }
 
     if(s_popup && s_popup_drag) {
-        int32_t dy = y - s_popup_last_y;
-        if(dy != 0) {
-            s_popup_last_y = y;
-            if(dy > 4 || dy < -4) s_popup_moved = true;
-
-            int32_t view_h = s_popup->h - s_popup->style.pad_top
-                             - s_popup->style.pad_bottom;
-            int32_t max_scroll = s_popup->content_h - view_h;
-            if(max_scroll < 0) max_scroll = 0;
-
-            s_popup->scroll_y -= dy;
-            if(s_popup->scroll_y < 0) s_popup->scroll_y = 0;
-            if(s_popup->scroll_y > max_scroll) s_popup->scroll_y = max_scroll;
-        }
-        return true;
+        /* The popup is a scroller like any other; the only thing special
+         * about it here is that a move past the slop cancels the tap. */
+        if(y - s_drag_last_y > 4 || y - s_drag_last_y < -4) s_popup_moved = true;
     }
-    return false;
+
+    if(!s_drag_node) return false;
+
+    int32_t dy = y - s_drag_last_y;
+    if(dy == 0) return true;
+
+    s_drag_last_y = y;
+
+    /* Below the slop the finger is still deciding between a tap and a drag.
+     * Nothing moves, but the anchor follows so the first real move is not a
+     * jump of the whole slop distance. */
+    s_drag_total += dy > 0 ? dy : -dy;
+    if(!s_drag_active) {
+        if(s_drag_total < VQE_DRAG_SLOP) return true;
+        s_drag_active = true;
+        /* Start the velocity clock at the moment the drag really begins, so
+         * a slow deliberate pull does not read as a fast fling. */
+        s_drag_last_ms = s_time;
+        /* Fall through: the finger has already travelled this far, so the
+         * content must already have travelled with it. */
+    }
+
+    drag_scroll_by(s_drag_node, dy);
+
+    /* Track release speed from the sample interval. vqe_tick advances s_time,
+     * so when the host does not tick there is no dt and no momentum — better
+     * than a bogus value. */
+    uint32_t now = s_time;
+    uint32_t dt = now - s_drag_last_ms;
+    if(dt > 0 && dt <= 100) {
+        /* dy is the finger delta downward; scroll_y grows as the finger goes
+         * up, so the scroller velocity is the negation. */
+        float v = -(float)dy * 1000.0f / (float)dt;
+        /* Light smoothing: raw per-sample velocity is spiky and would fling
+         * on a single jittery report. */
+        s_drag_velocity = s_drag_velocity * 0.6f + v * 0.4f;
+        s_drag_last_ms = now;
+    }
+    else if(dt > 100) {
+        s_drag_velocity = 0.0f;
+        s_drag_last_ms = now;
+    }
+
+    return true;
 }
 
 /*============================================================================
@@ -802,4 +1170,13 @@ void vqe_anim_stop(vqe_node_t * n)
 void vqe__anim_forget(vqe_node_t * n)
 {
     vqe_anim_stop(n);
+
+    /* A queued scroller would otherwise keep stepping a freed node. */
+    for(int i = 0; i < VQE_SCROLLERS; i++)
+        if(s_scrollers[i].node == n) memset(&s_scrollers[i], 0, sizeof(s_scrollers[i]));
+    if(s_drag_node == n) {
+        s_drag_node = NULL;
+        s_drag_active = false;
+        s_drag_velocity = 0.0f;
+    }
 }

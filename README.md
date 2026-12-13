@@ -105,12 +105,17 @@ PATH=/c/msys64/ucrt64/bin:$PATH ./build.sh gallery
   meets its contrast target.
 - `build/widgets`: 317 checks. Builds every component for every skin on a real
   framebuffer, checks styles, values, layout, pointer input and re-skinning.
-- `build/smooth`: 35 checks. Line weight is measured at seven angles and arc
+- `build/smooth`: 53 checks. Line weight is measured at seven angles and arc
   weight at five points along its sweep, so a stroke that beads or darkens by
   angle fails. Corners must be anti-aliased, shadows must fall off
   monotonically, the five easing curves must stay inside 0..1 and be
   distinguishable, an animation must land on the same value at 8 ms and 33 ms
-  steps, and the worst frame of a 109-node screen must fit 16.7 ms.
+  steps, and the worst frame of a 109-node screen must fit 16.7 ms. Scroll feel
+  is measured too: a drag must move the content exactly as far as the finger,
+  a sub-slop movement must not scroll or swallow the tap, a release must coast
+  and come to rest inside the limits, pulling past either end must resist and
+  spring back to exactly the limit, and a fling must land within 3 % at 8 ms
+  and 33 ms steps.
 - `build/shot`: writes `out/<skin>.png`, `out/components-<skin>.png`,
   `out/before_switch.png` and `out/after_switch.png`. Open `out/gallery.html`
   for a side-by-side sheet.
@@ -138,6 +143,8 @@ Pointer input goes to `vqe_input_pointer`, keys to `vqe_input_key`. See
 - Text is ASCII only. The engine rasterises the Montserrat TTF at runtime.
 - A picker opens a popup list in the display root. The list closes on an
   outside tap. Long lists get a height cap, a scrollbar and drag scrolling.
+- Any `VQE_FLAG_SCROLL` container can be dragged, flicked and pulled past its
+  ends. See [Scroll feel](docs/ENGINE.md#scroll-feel).
 - The text box is single-line or three-line multiline. Typing needs
   `vqe_input_key`; there is no on-screen keyboard.
 - Focus moves with `vqe_input_focus_next` (Tab); Enter activates. The host

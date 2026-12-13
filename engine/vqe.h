@@ -90,6 +90,16 @@ typedef enum {
 /** Width or height: size to the content. */
 #define VQE_SIZE_CONTENT (-1)
 
+/**
+ * Bounce feedback at a scroll limit.
+ *
+ * A list that is pulled past its end should resist and spring back, not stop
+ * dead. This is the depth, in pixels, that a drag may exceed the limit while
+ * resisting at vqe_style_t::overscroll_resist of the finger movement.
+ * Set 0 to disable and get a hard stop.
+ */
+#define VQE_OVERSCROLL_DEFAULT 48
+
 typedef struct {
     vqe_color_t bg;                 /**< fill                          */
     vqe_color_t border;
@@ -129,6 +139,14 @@ typedef struct {
     int16_t  min_w, min_h;
     /** Border sides: 0 = all, else TOP|BOTTOM|LEFT|RIGHT bits. */
     uint8_t  border_side;
+
+    /**
+     * How far past a scroll limit a drag may pull, in pixels. 0 = hard stop.
+     * Paired with `overscroll_resist`, which scales the finger movement past
+     * the limit (0..255, where 255 means no resistance at all).
+     */
+    uint8_t  overscroll;
+    uint8_t  overscroll_resist;
 } vqe_style_t;
 
 enum {
@@ -440,6 +458,40 @@ bool vqe_anim_active(void);
  * a chip popping) want the same curves the engine uses.
  */
 float vqe_ease(vqe_ease_t ease, float t);
+
+/*============================================================================
+ * SCROLL FEEL
+ *
+ * A pointer down anywhere inside a node with VQE_FLAG_SCROLL arms a drag —
+ * including the gaps between rows, because a finger does not care where the
+ * rows end. Once the pointer has moved VQE_DRAG_SLOP the drag is committed
+ * and moves the content 1:1, so dragging feels attached to the content. On
+ * release the content keeps going with friction instead of stopping dead, and
+ * pulling past either limit meets resistance before springing back. All of it
+ * is driven by vqe_tick; nothing has to be pumped by hand.
+ *
+ * Committing also suppresses on_tap, so a list of buttons stays a list of
+ * buttons: press and release inside the slop still taps.
+ *===========================================================================*/
+
+/** Default deceleration rate, in px/s of lost speed per px/s of speed. */
+#define VQE_FLICK_FRICTION   4.2f
+/** A release slower than this (px/s) does not start a flick. */
+#define VQE_FLICK_MIN_SPEED  120.0f
+/** A drag shorter than this (px) counts as a tap, not a drag. */
+#define VQE_DRAG_SLOP        5
+
+/**
+ * Throw a scroller with an initial velocity, in px/s. Positive moves content
+ * up (scroll_y grows). Friction brings it to rest.
+ */
+void vqe_scroll_flick(vqe_node_t * n, float velocity);
+/** Settle a scroller back inside its limits now, with a spring. */
+void vqe_scroll_settle(vqe_node_t * n);
+/** Stop any inertia or spring on a node. */
+void vqe_scroll_stop(vqe_node_t * n);
+/** Current scroll velocity in px/s (0 when at rest). */
+float vqe_scroll_velocity(vqe_node_t * n);
 
 /*============================================================================
  * FRAME STATISTICS

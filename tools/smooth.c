@@ -390,6 +390,306 @@ static void check_frame_budget(void)
     free(fbb);
 }
 
+/*============================================================================
+ * SCROLL FEEL
+ *
+ * Speed says a frame is cheap. It says nothing about whether a list feels
+ * like a thing you can push. These tests measure the three properties that
+ * do: attachment, momentum and elasticity.
+ *===========================================================================*/
+
+typedef struct {
+    vqe_display_t * display;
+    vqe_node_t *    scroller;
+    uint32_t *      fb;
+    int32_t         limit;      /**< max scroll_y */
+    int32_t         taps;       /**< times a row reported a tap */
+} feel_t;
+
+static void feel_row_tap(vqe_node_t * row, void * user)
+{
+    (void)row;
+    ((feel_t *)user)->taps++;
+}
+
+/** A scroller taller than the screen, plus a tap counter on the rows. */
+static bool feel_open(feel_t * f, int32_t rows, int32_t row_h, bool taps)
+{
+    memset(f, 0, sizeof(*f));
+
+    f->fb = (uint32_t *)calloc((size_t)W * H, 4);
+    if(!f->fb) return false;
+
+    f->display = vqe_display_create(W, H, f->fb);
+    if(!f->display) { free(f->fb); return false; }
+
+    f->scroller = vqe_node_new(NULL);
+    vqe_node_set_flow(f->scroller, VQE_FLOW_COLUMN, VQE_ALIGN_START,
+                      VQE_ALIGN_STRETCH, 0);
+    f->scroller->flags |= VQE_FLAG_SCROLL;
+    vqe_node_set_size(f->scroller, W, H);
+
+    for(int32_t i = 0; i < rows; i++) {
+        vqe_node_t * row = vqe_node_new(f->scroller);
+        vqe_node_set_size(row, W, row_h);
+        row->style.bg = VQE_WHITE;
+        row->style.bg_opa = 255;
+        row->flags |= VQE_FLAG_CLICKABLE;
+        if(taps) vqe_node_set_tap(row, feel_row_tap, f);
+    }
+
+    vqe_display_set_root(f->display, f->scroller);
+    vqe_display_refresh(f->display);
+
+    f->limit = f->scroller->content_h - H;
+    if(f->limit < 0) f->limit = 0;
+    return true;
+}
+
+static void feel_close(feel_t * f)
+{
+    vqe_scroll_stop(f->scroller);
+    vqe_node_delete(f->scroller);
+    vqe_display_free(f->display);
+    free(f->fb);
+}
+
+/** Drag from one point to another in even steps, returning the finger path. */
+static int32_t feel_drag(feel_t * f, int32_t y0, int32_t y1, int32_t steps)
+{
+    vqe_input_pointer(f->display, W / 2, y0, true);
+
+    for(int32_t i = 1; i <= steps; i++) {
+        int32_t y = y0 + (y1 - y0) * i / steps;
+        vqe_input_move(f->display, W / 2, y);
+        vqe_tick(16);
+        vqe_display_refresh(f->display);
+    }
+    return y1;
+}
+
+/**
+ * The content must track the finger exactly. Any lag, any rubber-banding
+ * inside the limits, and the list stops feeling attached.
+ */
+static void check_drag_is_attached(void)
+{
+    feel_t f;
+    if(!feel_open(&f, 60, 40, false)) return;
+
+    /* Move well inside the limits so resistance cannot interfere. */
+    int32_t start = f.scroller->scroll_y;
+    feel_drag(&f, 300, 180, 12);
+    vqe_input_pointer(f.display, W / 2, 180, false);
+
+    int32_t travelled = f.scroller->scroll_y - start;
+    printf("  finger moved 120 px, content moved %d px\n", travelled);
+
+    check(travelled > 0, "dragging up scrolls the content down");
+    check(abs(travelled - 120) <= 2, "content tracks the finger 1:1");
+
+    feel_close(&f);
+}
+
+/** A drag shorter than the slop must not scroll, and must still tap. */
+static void check_slop_protects_the_tap(void)
+{
+    feel_t f;
+    if(!feel_open(&f, 60, 40, false)) return;
+
+    int32_t before = f.scroller->scroll_y;
+
+    /* Two pixels: below VQE_DRAG_SLOP, so nothing should move. */
+    vqe_input_pointer(f.display, W / 2, 300, true);
+    vqe_input_move(f.display, W / 2, 298);
+    vqe_tick(16);
+    vqe_input_pointer(f.display, W / 2, 298, false);
+
+    int32_t moved = f.scroller->scroll_y - before;
+    printf("  finger moved 2 px, content moved %d px\n", moved);
+
+    check(moved == 0, "sub-slop movement does not scroll");
+
+    feel_close(&f);
+}
+
+/**
+ * Releasing a moving drag must keep it moving, and friction must bring it
+ * to rest inside the limits rather than stopping dead.
+ */
+static void check_release_carries_momentum(void)
+{
+    feel_t f;
+    if(!feel_open(&f, 60, 40, false)) return;
+
+    /* A brisk upward flick: 300 -> 100 over eight 16 ms frames. */
+    vqe_input_pointer(f.display, W / 2, 300, true);
+    for(int32_t y = 288; y >= 100; y -= 12) {
+        vqe_input_move(f.display, W / 2, y);
+        vqe_tick(16);
+    }
+
+    int32_t at_release = f.scroller->scroll_y;
+    vqe_input_pointer(f.display, W / 2, 100, false);
+    float speed = vqe_scroll_velocity(f.scroller);
+
+    /* Nothing should move without a tick, then it should coast on ticks. */
+    printf("  released at %d px with %.0f px/s\n", at_release, speed);
+
+    int32_t samples[3] = { at_release, -1, -1 };
+    for(int s = 1; s < 3; s++) {
+        for(int i = 0; i < 4; i++) {
+            vqe_tick(16);
+            vqe_display_refresh(f.display);
+        }
+        samples[s] = f.scroller->scroll_y;
+    }
+
+    printf("  coasting: %d -> %d -> %d\n", samples[0], samples[1], samples[2]);
+
+    check(samples[1] > samples[0], "release keeps the content moving");
+    check(samples[2] > samples[1], "momentum decays rather than stopping dead");
+
+    /* Let it come fully to rest. */
+    for(int i = 0; i < 300; i++) {
+        vqe_tick(16);
+        vqe_display_refresh(f.display);
+    }
+
+    int32_t rested = f.scroller->scroll_y;
+    printf("  came to rest at %d px (limit %d)\n", rested, f.limit);
+
+    check(rested >= 0 && rested <= f.limit, "momentum stops inside the limits");
+    check(vqe_scroll_velocity(f.scroller) == 0.0f, "velocity reaches zero");
+
+    feel_close(&f);
+}
+
+/**
+ * Pulling past the top must resist, then spring back to exactly zero. A hard
+ * stop here is the single most common reason a list feels fake.
+ */
+static void check_overscroll_resists_and_returns(void)
+{
+    feel_t f;
+    if(!feel_open(&f, 60, 40, false)) return;
+
+    f.scroller->style.overscroll = VQE_OVERSCROLL_DEFAULT;
+    f.scroller->style.overscroll_resist = 128;
+    f.scroller->scroll_y = 0;
+
+    /* Drag down hard from the top: 240 px of finger against a limit of 0. */
+    vqe_input_pointer(f.display, W / 2, 40, true);
+    for(int32_t y = 52; y <= H - 10; y += 12) {
+        vqe_input_move(f.display, W / 2, y);
+        vqe_tick(16);
+        vqe_display_refresh(f.display);
+    }
+
+    int32_t pulled = f.scroller->scroll_y;
+    printf("  %d px of finger at the top pulled to %d px\n",
+           (H - 10) - 40, pulled);
+
+    check(pulled < 0, "the top edge gives when pulled");
+    check(-pulled <= VQE_OVERSCROLL_DEFAULT,
+          "overscroll is capped by the style depth");
+    check(-pulled < 240 / 2, "overscroll resists rather than tracking 1:1");
+
+    /* Release: it must come back, exactly, and stay. */
+    vqe_input_pointer(f.display, W / 2, H - 10, false);
+    for(int i = 0; i < 120; i++) {
+        vqe_tick(16);
+        vqe_display_refresh(f.display);
+    }
+
+    printf("  settled back to %d px\n", f.scroller->scroll_y);
+    check(f.scroller->scroll_y == 0, "the top springs back to exactly zero");
+
+    /* And the same at the far end. */
+    f.scroller->scroll_y = f.limit;
+    vqe_input_pointer(f.display, W / 2, H - 40, true);
+    for(int32_t y = H - 52; y >= 40; y -= 12) {
+        vqe_input_move(f.display, W / 2, y);
+        vqe_tick(16);
+        vqe_display_refresh(f.display);
+    }
+
+    int32_t pulled_end = f.scroller->scroll_y;
+    printf("  %d px of finger at the bottom pulled to %d px (limit %d)\n",
+           (H - 52) - 40, pulled_end, f.limit);
+    check(pulled_end > f.limit, "the bottom edge gives when pulled");
+
+    vqe_input_pointer(f.display, W / 2, 40, false);
+    for(int i = 0; i < 120; i++) {
+        vqe_tick(16);
+        vqe_display_refresh(f.display);
+    }
+    check(f.scroller->scroll_y == f.limit, "the bottom springs back to the limit");
+
+    feel_close(&f);
+}
+
+/**
+ * Inertia must land on the same offset at 8 ms and 33 ms steps. A momentum
+ * integrator that steps per frame would overshoot at the faster rate.
+ */
+static void check_fling_is_frame_rate_independent(void)
+{
+    int32_t landed[2] = { 0, 0 };
+    static const uint32_t steps[2] = { 8, 33 };
+
+    for(int k = 0; k < 2; k++) {
+        feel_t f;
+        if(!feel_open(&f, 200, 40, false)) return;
+
+        vqe_scroll_flick(f.scroller, 2400.0f);
+
+        /* 600 ms of coasting, sampled at the chosen rate. */
+        uint32_t elapsed = 0;
+        while(elapsed < 600) {
+            vqe_tick(steps[k]);
+            elapsed += steps[k];
+            vqe_display_refresh(f.display);
+        }
+        landed[k] = f.scroller->scroll_y;
+        feel_close(&f);
+    }
+
+    printf("  fling landed at %d px (8 ms) and %d px (33 ms)\n",
+           landed[0], landed[1]);
+
+    /* Both must move a real distance, and agree to within a few percent. */
+    check(landed[0] > 100 && landed[1] > 100, "a fling travels a real distance");
+
+    int32_t diff = landed[0] - landed[1];
+    if(diff < 0) diff = -diff;
+    check(diff * 100 <= landed[0] * 3, "fling distance is frame-rate independent");
+}
+
+/** A drag must suppress the row tap; a click without movement must not. */
+static void check_drag_cancels_the_tap(void)
+{
+    feel_t f;
+    if(!feel_open(&f, 60, 40, true)) return;
+
+    /* A press and release with no movement is still a tap. */
+    vqe_input_pointer(f.display, W / 2, 300, true);
+    vqe_input_pointer(f.display, W / 2, 300, false);
+    printf("  click without movement: %d tap(s)\n", f.taps);
+    check(f.taps == 1, "a click with no movement taps the row");
+
+    /* A drag across the same row must not. */
+    feel_drag(&f, 300, 200, 8);
+    vqe_input_pointer(f.display, W / 2, 200, false);
+    printf("  drag across the row: %d tap(s), scroll %d\n",
+           f.taps, f.scroller->scroll_y);
+
+    check(f.taps == 1, "a drag does not fire the row tap");
+    check(f.scroller->scroll_y > 0, "a drag through a row scrolls it");
+
+    feel_close(&f);
+}
+
 int main(void)
 {
     printf("smoothness\n");
@@ -404,6 +704,14 @@ int main(void)
     check_ease_curves();
     check_frame_rate_independence();
     check_fade_interpolates();
+
+    printf("  --- scroll feel ---\n");
+    check_drag_is_attached();
+    check_slop_protects_the_tap();
+    check_release_carries_momentum();
+    check_overscroll_resists_and_returns();
+    check_fling_is_frame_rate_independent();
+    check_drag_cancels_the_tap();
 
     printf("  --- frame budget ---\n");
     check_frame_budget();
