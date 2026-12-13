@@ -423,6 +423,19 @@ void vqg_node_scrolls(vqg_node_t * node, bool vertical)
     else         node->flags &= ~VQE_FLAG_SCROLL;
 }
 
+void vqg_node_elastic(vqg_node_t * node, int32_t give, int32_t resist)
+{
+    if(!node) return;
+
+    if(give < 0) give = 0;
+    if(give > 255) give = 255;
+    if(resist < 0) resist = 0;
+    if(resist > 255) resist = 255;
+
+    node->style.overscroll = (uint8_t)give;
+    node->style.overscroll_resist = (uint8_t)resist;
+}
+
 void vqg_node_clips(vqg_node_t * node, bool clip)
 {
     (void)node;

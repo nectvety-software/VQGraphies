@@ -112,6 +112,18 @@ void vqg_node_round(vqg_node_t * node, vqg_metric_t radius);
 /** Allow / forbid scrolling inside a container. */
 void vqg_node_scrolls(vqg_node_t * node, bool vertical);
 
+/**
+ * How a scrollable container responds when pulled past either end.
+ *
+ * @param give    px the content may be pulled beyond its limit, 0 = hard stop
+ * @param resist  0..255, where 255 tracks the finger exactly and lower values
+ *                make the pull progressively harder
+ *
+ * A container that scrolls is draggable, flicks with friction and springs
+ * back from `give` by default; this only changes how the ends feel.
+ */
+void vqg_node_elastic(vqg_node_t * node, int32_t give, int32_t resist);
+
 /** Make a node clip its children to its rounded shape. */
 void vqg_node_clips(vqg_node_t * node, bool clip);
 

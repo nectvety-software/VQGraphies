@@ -294,6 +294,31 @@ static void run_skin(const vqg_skin_t * skin, vqe_display_t * disp)
     vqe_input_pointer(disp, dx, dy - 60, false);
     check(lp_popup->scroll_y > 0, "drag scrolls the popup");
 
+    /* The drag is a feel, not a jump: the content must have moved by the
+     * distance the finger did, not by some eased fraction of it. */
+    check(lp_popup->scroll_y == 60, "popup drag tracks the finger 1:1");
+
+    /* Pulling past the top resists, then springs back to zero. */
+    lp_popup->scroll_y = 0;
+    vqe_input_pointer(disp, dx, lp_popup->y + 6, true);
+    for(int32_t y = lp_popup->y + 18; y < lp_popup->y + 120; y += 12) {
+        vqe_input_move(disp, dx, y);
+        vqe_tick(16);
+    }
+    bool gave = lp_popup->scroll_y < 0;
+    vqe_input_pointer(disp, dx, lp_popup->y + 120, false);
+    for(int i = 0; i < 90; i++) vqe_tick(16);
+
+    check(gave, "the popup's top gives when pulled");
+    check(lp_popup->scroll_y == 0, "the popup springs back to the top");
+    check(vqe_scroll_velocity(lp_popup) == 0.0f, "the popup settles to rest");
+
+    /* vqg_node_elastic exposes the same knobs through the vocabulary. */
+    vqg_node_elastic(probe, 0, 255);
+    check(probe->style.overscroll == 0, "elastic(0) asks for a hard stop");
+    check(probe->style.overscroll_resist == 255,
+          "elastic resist is stored as given");
+
     vqg_sheet_dismiss(probe);
     vqe_display_set_root(disp, sheet);
     vqe_layout(sheet, W, H);

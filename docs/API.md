@@ -75,6 +75,7 @@ void vqg_node_pad(vqg_node_t * node, int32_t all);
 void vqg_node_pad_hor(vqg_node_t * node, int32_t hor);
 void vqg_node_round(vqg_node_t * node, vqg_metric_t radius);
 void vqg_node_scrolls(vqg_node_t * node, bool vertical);
+void vqg_node_elastic(vqg_node_t * node, int32_t give, int32_t resist);
 void vqg_node_clips(vqg_node_t * node, bool clip);
 void vqg_node_grow(vqg_node_t * node, bool grow);
 

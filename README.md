@@ -71,7 +71,7 @@ engine/          VQE: nodes, styles, flex layout, software renderer
   fonts/         Montserrat TTF and its notice
   vendor/        stb_truetype.h (font rasteriser)
 tools/shot.c     headless renderer: dashboard + catalogue, one PNG per skin
-tools/widgets.c  regression test: 317 component checks, every skin
+tools/widgets.c  regression test: 347 component checks, every skin
 tools/qeaf_showcase.c  QEAF library scenes, light and dark
 tools/qeaf_check.c     QEAF behaviour checks
 tools/contrast.c contrast audit: 75 ink/background pairs
@@ -103,7 +103,7 @@ PATH=/c/msys64/ucrt64/bin:$PATH ./build.sh gallery
 
 - `build/contrast`: 75 checks. Every ink, tone and hairline pair in every skin
   meets its contrast target.
-- `build/widgets`: 317 checks. Builds every component for every skin on a real
+- `build/widgets`: 347 checks. Builds every component for every skin on a real
   framebuffer, checks styles, values, layout, pointer input and re-skinning.
 - `build/smooth`: 53 checks. Line weight is measured at seven angles and arc
   weight at five points along its sweep, so a stroke that beads or darkens by

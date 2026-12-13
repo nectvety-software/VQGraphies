@@ -83,6 +83,8 @@ The host must point the display at the current sheet itself:
 | `VQG_FIT_CONTENT` | size to children |
 | `VQG_PCT(100)` | percentage of the parent's content box |
 | `vqg_node_round(node, VQG_RADIUS_MD)` | corner radius from the skin |
+| `vqg_node_scrolls(node, true)` | drag, flick and bounce past the ends |
+| `vqg_node_elastic(node, 48, 128)` | how hard the ends resist |
 | `vqg_node_trail(node, h, v, dx, dy)` | place at an edge or centre |
 | `vqg_node_center(node)` | centre in the parent |
 
