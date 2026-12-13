@@ -127,6 +127,14 @@ build_qeaf_check() {
     echo "built $BUILD/qeaf_check"
 }
 
+build_smooth() {
+    build_vqg
+    echo "linking smooth..."
+    "$CC" "${CFLAGS[@]}" tools/smooth.c -o "$BUILD/smooth" \
+        "$BUILD/libvqg.a" -lm
+    echo "built $BUILD/smooth"
+}
+
 build_gallery() {
     build_shot
     "./$BUILD/shot" "$OUT"
@@ -152,9 +160,12 @@ case "${1:-lib}" in
     shot)     build_shot ;;
     contrast) build_contrast ;;
     widgets)  build_widgets ;;
-    check)    build_contrast; build_widgets; build_qeaf_check
+    smooth)   build_smooth
+              "./$BUILD/smooth" ;;
+    check)    build_contrast; build_widgets; build_qeaf_check; build_smooth
               "./$BUILD/contrast" && "./$BUILD/widgets" \
-              && "./$BUILD/qeaf_check" && build_rust_test ;;
+              && "./$BUILD/qeaf_check" && "./$BUILD/smooth" \
+              && build_rust_test ;;
     qeaf)     build_qeaf
               "./$BUILD/qeaf_showcase" ;;
     rust)     build_rust ;;
@@ -167,7 +178,7 @@ case "${1:-lib}" in
                   "./$BUILD/engine_demo" "$OUT" ;;
     clean)    rm -rf "$BUILD" "$OUT"; echo cleaned ;;
     *)
-        echo "usage: $0 {lib|shot|contrast|widgets|qeaf|qeaf-check|rust|check|gallery|engine-demo|engine-check|clean}" >&2
+        echo "usage: $0 {lib|shot|contrast|widgets|smooth|qeaf|qeaf-check|rust|check|gallery|engine-demo|engine-check|clean}" >&2
         exit 2
         ;;
 esac

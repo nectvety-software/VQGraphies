@@ -3,8 +3,9 @@
  * @brief VQE — the standalone engine under VQGraphies.
  *
  * This header provides a node tree, a small style
- * system, flex layout, a software renderer, bitmap text, widgets, a display
- * with timers and pointer input.
+ * system, flex layout, an anti-aliased software renderer, bitmap text,
+ * widgets, a display with timers and pointer input, eased animation and
+ * frame-time instrumentation.
  *
  *   vqe_display_t * d = vqe_display_create(720, 1280, fb);
  *   vqe_node_t * root = vqe_node_new(NULL);
@@ -13,8 +14,15 @@
  *   vqe_display_set_root(d, root);
  *   vqe_display_refresh(d);
  *
- * The engine is young: it has no animation, no RTL, no kerning and no
- * multi-line text editor yet.
+ * Rendering notes:
+ *   - Rounded rectangles, circles, borders and gradients are anti-aliased and
+ *     computed per row rather than per pixel, so a full screen costs well
+ *     under a 60 Hz frame on modest hardware (see `./build.sh smooth`).
+ *   - Lines and arcs take one coverage pass; overlapping stamps are never
+ *     drawn, so weight is uniform along a stroke at any angle.
+ *   - Rounded clips anti-alias their corners.
+ *
+ * Known gaps: no RTL, no kerning and no multi-line text editor yet.
  */
 
 #ifndef VQE_H
@@ -396,14 +404,58 @@ bool vqe_input_cursor(vqe_display_t * d, int32_t delta);
 
 /*============================================================================
  * ANIMATION
+ *
+ * Every animation runs on the engine clock (vqe_tick) and is re-evaluated
+ * during vqe_display_refresh, so there is nothing to pump from a timer.
  *===========================================================================*/
+
+/** Shape of an animation's progress curve. */
+typedef enum {
+    VQE_EASE_LINEAR = 0,  /**< constant speed                       */
+    VQE_EASE_IN,          /**< slow start, fast finish              */
+    VQE_EASE_OUT,         /**< fast start, slow finish (UI default)  */
+    VQE_EASE_IN_OUT,      /**< smooth both ends                     */
+    VQE_EASE_SOFT,        /**< gentle, no visible acceleration      */
+    VQE_EASE_COUNT
+} vqe_ease_t;
 
 /** Fade a node (and its children) to an opacity over @p ms. */
 void vqe_anim_fade(vqe_node_t * n, uint8_t to, uint32_t ms);
+/** Fade with an explicit curve. */
+void vqe_anim_fade_ease(vqe_node_t * n, uint8_t to, uint32_t ms,
+                        vqe_ease_t ease);
 /** Animate a scroll container to a y offset. */
 void vqe_anim_scroll(vqe_node_t * n, int32_t to, uint32_t ms);
+/** Scroll with an explicit curve. */
+void vqe_anim_scroll_ease(vqe_node_t * n, int32_t to, uint32_t ms,
+                          vqe_ease_t ease);
 /** Stop every animation on a node. */
 void vqe_anim_stop(vqe_node_t * n);
+/** true while any animation is still running. */
+bool vqe_anim_active(void);
+
+/**
+ * Map a raw 0..1 progress through an easing curve.
+ * Exposed because components that drive their own motion (a sheet sliding in,
+ * a chip popping) want the same curves the engine uses.
+ */
+float vqe_ease(vqe_ease_t ease, float t);
+
+/*============================================================================
+ * FRAME STATISTICS
+ *
+ * Cheap instrumentation for judging smoothness: how long the last frame took
+ * and how long the worst one took. A UI is smooth when the worst frame still
+ * fits the budget (16.7 ms for 60 Hz), not when the average does.
+ *===========================================================================*/
+
+/** Wall-clock cost of the most recent vqe_display_refresh, in milliseconds. */
+float vqe_frame_last_ms(void);
+/** Worst refresh cost since the last vqe_frame_reset. */
+float vqe_frame_peak_ms(void);
+/** Frames drawn since the last vqe_frame_reset. */
+uint32_t vqe_frame_count(void);
+void     vqe_frame_reset(void);
 
 #ifdef __cplusplus
 }

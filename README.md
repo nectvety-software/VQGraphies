@@ -75,6 +75,7 @@ tools/widgets.c  regression test: 317 component checks, every skin
 tools/qeaf_showcase.c  QEAF library scenes, light and dark
 tools/qeaf_check.c     QEAF behaviour checks
 tools/contrast.c contrast audit: 75 ink/background pairs
+tools/smooth.c   render smoothness: AA edges, easing, frame budget
 examples/        a small build function
 docs/            naming, architecture, guide, API, engine, removal
 build.sh         gcc + ar, no CMake
@@ -87,7 +88,8 @@ build.sh         gcc + ar, no CMake
 ```bash
 ./build.sh lib         # build/libvqg.a (library + engine)
 ./build.sh shot        # build/shot
-./build.sh check       # build and run contrast + widget tests
+./build.sh check       # build and run contrast, widget, QEAF and smoothness tests
+./build.sh smooth      # smoothness alone: AA uniformity, easing, frame peak
 ./build.sh gallery     # render out/*.png and out/gallery.html
 ./build.sh engine-demo # engine alone: out/vqe-light.png, out/vqe-dark.png
 
@@ -101,8 +103,14 @@ PATH=/c/msys64/ucrt64/bin:$PATH ./build.sh gallery
 
 - `build/contrast`: 75 checks. Every ink, tone and hairline pair in every skin
   meets its contrast target.
-- `build/widgets`: 240 checks. Builds every component for every skin on a real
+- `build/widgets`: 317 checks. Builds every component for every skin on a real
   framebuffer, checks styles, values, layout, pointer input and re-skinning.
+- `build/smooth`: 35 checks. Line weight is measured at seven angles and arc
+  weight at five points along its sweep, so a stroke that beads or darkens by
+  angle fails. Corners must be anti-aliased, shadows must fall off
+  monotonically, the five easing curves must stay inside 0..1 and be
+  distinguishable, an animation must land on the same value at 8 ms and 33 ms
+  steps, and the worst frame of a 109-node screen must fit 16.7 ms.
 - `build/shot`: writes `out/<skin>.png`, `out/components-<skin>.png`,
   `out/before_switch.png` and `out/after_switch.png`. Open `out/gallery.html`
   for a side-by-side sheet.

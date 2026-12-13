@@ -39,10 +39,61 @@ struct vqe_font {
     int32_t           ascent, descent, line_h;
     glyph_slot_t *    glyphs;      /* grown on demand, keyed by code point */
     int32_t           glyph_count;
+    /* Open-addressed index from code point to glyph slot + 1 (0 = empty).
+     * Blitting a line of text used to walk the whole glyph array once per
+     * character, so a 40-glyph label cost 1600 comparisons before it drew a
+     * pixel. */
+    int32_t *         index;
+    int32_t           index_cap;
     struct vqe_font * next;
 };
 
 static vqe_font_t * s_fonts;
+
+/** Hash a code point to a slot in the glyph index. */
+static int32_t glyph_hash(uint32_t cp, int32_t cap)
+{
+    /* Fibonacci mixing: cheap and spreads BMP code points well. */
+    uint32_t h = cp * 2654435761u;
+    return (int32_t)(h >> 16) % cap;
+}
+
+/** Rebuild the index at @p cap buckets. */
+static bool glyph_index_build(vqe_font_t * f, int32_t cap)
+{
+    int32_t * fresh = (int32_t *)calloc((size_t)cap, sizeof(int32_t));
+    if(!fresh) return false;
+
+    free(f->index);
+    f->index = fresh;
+    f->index_cap = cap;
+
+    for(int32_t i = 0; i < f->glyph_count; i++) {
+        int32_t at = glyph_hash(f->glyphs[i].cp, cap);
+        while(f->index[at]) {
+            at++;
+            if(at >= cap) at = 0;
+        }
+        f->index[at] = i + 1;
+    }
+    return true;
+}
+
+/** Slot holding @p cp, or NULL. */
+static glyph_t * glyph_find(vqe_font_t * f, uint32_t cp)
+{
+    if(!f->index || f->index_cap <= 0) return NULL;
+
+    int32_t at = glyph_hash(cp, f->index_cap);
+    while(f->index[at]) {
+        int32_t slot = f->index[at] - 1;
+        if(slot >= 0 && slot < f->glyph_count && f->glyphs[slot].cp == cp)
+            return &f->glyphs[slot].g;
+        at++;
+        if(at >= f->index_cap) at = 0;
+    }
+    return NULL;
+}
 
 /*============================================================================
  * LOAD
@@ -144,6 +195,26 @@ static void add_glyph(vqe_font_t * f, uint32_t cp)
     slot->cp = cp;
     bake_glyph(f, cp, &slot->g);
     f->glyph_count++;
+
+    /* Keep the index at least half empty so probe runs stay short. */
+    if(!f->index || (f->glyph_count * 2) >= f->index_cap) {
+        int32_t cap = 64;
+        while(cap < f->glyph_count * 4 && cap < VQE_MAX_GLYPHS * 4) cap *= 2;
+        if(!glyph_index_build(f, cap)) {
+            free(f->index);
+            f->index = NULL;
+            f->index_cap = 0;
+            return;
+        }
+    }
+    else {
+        int32_t at = glyph_hash(cp, f->index_cap);
+        while(f->index[at]) {
+            at++;
+            if(at >= f->index_cap) at = 0;
+        }
+        f->index[at] = f->glyph_count;    /* slot index + 1 */
+    }
 }
 
 vqe_font_t * vqe_font_open(const char * ttf_path, int32_t px)
@@ -198,6 +269,7 @@ void vqe_font_close_all(void)
         for(int32_t i = 0; i < f->glyph_count; i++)
             free(f->glyphs[i].g.bitmap);
         free(f->glyphs);
+        free(f->index);
         free(f->data);
         free(f);
         f = next;
@@ -228,16 +300,12 @@ int32_t vqe__font_cp_advance(vqe_font_t * font, uint32_t cp)
 {
     if(!font) return 0;
 
-    for(int32_t i = 0; i < font->glyph_count; i++) {
-        if(font->glyphs[i].cp == cp) return font->glyphs[i].g.advance;
+    glyph_t * g = glyph_find(font, cp);
+    if(!g) {
+        add_glyph(font, cp);
+        g = glyph_find(font, cp);
     }
-
-    add_glyph(font, cp);
-
-    for(int32_t i = 0; i < font->glyph_count; i++) {
-        if(font->glyphs[i].cp == cp) return font->glyphs[i].g.advance;
-    }
-    return 0;
+    return g ? g->advance : 0;
 }
 
 int32_t vqe__font_advance(vqe_font_t * font, const char * utf8)
@@ -377,19 +445,31 @@ void vqe__font_blit(vqe_canvas_t * c, vqe_font_t * font, uint32_t cp,
     if(!font) return;
 
     /* Make sure the glyph is cached, then find its slot. */
-    vqe__font_cp_advance(font, cp);
-
-    glyph_t * g = NULL;
-    for(int32_t i = 0; i < font->glyph_count; i++) {
-        if(font->glyphs[i].cp == cp) { g = &font->glyphs[i].g; break; }
+    glyph_t * g = glyph_find(font, cp);
+    if(!g) {
+        vqe__font_cp_advance(font, cp);
+        g = glyph_find(font, cp);
     }
     if(!g || !g->bitmap || g->w <= 0 || g->h <= 0) return;
 
-    for(int32_t row = 0; row < g->h; row++) {
-        for(int32_t col = 0; col < g->w; col++) {
-            uint8_t a = g->bitmap[(size_t)row * (size_t)g->w + (size_t)col];
-            if(a) vqe__put_px(c, pen_x + g->xoff + col,
-                              baseline_y + g->yoff + row, colour, a);
+    /* Clip the glyph box once instead of rejecting per pixel. */
+    int32_t gx = pen_x + g->xoff;
+    int32_t gy = baseline_y + g->yoff;
+    int32_t x0 = gx < c->clip.x1 ? c->clip.x1 : gx;
+    int32_t y0 = gy < c->clip.y1 ? c->clip.y1 : gy;
+    int32_t x1 = gx + g->w - 1;
+    int32_t y1 = gy + g->h - 1;
+    if(x1 > c->clip.x2) x1 = c->clip.x2;
+    if(y1 > c->clip.y2) y1 = c->clip.y2;
+    if(x0 > x1 || y0 > y1) return;
+
+    for(int32_t row = y0; row <= y1; row++) {
+        const uint8_t * src = &g->bitmap[(size_t)(row - gy) * (size_t)g->w
+                                         + (size_t)(x0 - gx)];
+        int32_t count = x1 - x0 + 1;
+        for(int32_t i = 0; i < count; i++) {
+            uint8_t a = src[i];
+            if(a) vqe__put_px(c, x0 + i, row, colour, a);
         }
     }
 }

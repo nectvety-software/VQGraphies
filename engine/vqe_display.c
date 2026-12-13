@@ -7,6 +7,11 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#endif
 
 struct vqe_display {
     int32_t       w, h;
@@ -68,9 +73,60 @@ void vqe_display_set_flush(vqe_display_t * d, vqe_flush_cb cb, void * user)
     d->flush_user = user;
 }
 
+/*============================================================================
+ * FRAME STATISTICS
+ *===========================================================================*/
+
+static float    s_frame_last;
+static float    s_frame_peak;
+static uint32_t s_frame_count;
+
+/**
+ * Monotonic milliseconds.
+ *
+ * The engine takes no platform headers at the public API level, but it does
+ * need a clock better than 1 ms to report frame times honestly. On Windows
+ * that means QueryPerformanceCounter; elsewhere clock_gettime. The ANSI clock
+ * is the last resort.
+ */
+static double frame_clock_ms(void)
+{
+#if defined(_WIN32)
+    static LARGE_INTEGER freq;
+    static bool ready;
+    LARGE_INTEGER now;
+    if(!ready) {
+        if(!QueryPerformanceFrequency(&freq) || freq.QuadPart == 0)
+            return (double)clock() * (1000.0 / (double)CLOCKS_PER_SEC);
+        ready = true;
+    }
+    QueryPerformanceCounter(&now);
+    return (double)now.QuadPart * 1000.0 / (double)freq.QuadPart;
+#elif defined(CLOCK_MONOTONIC)
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+#else
+    return (double)clock() * (1000.0 / (double)CLOCKS_PER_SEC);
+#endif
+}
+
+float vqe_frame_last_ms(void)  { return s_frame_last; }
+float vqe_frame_peak_ms(void)  { return s_frame_peak; }
+uint32_t vqe_frame_count(void) { return s_frame_count; }
+
+void vqe_frame_reset(void)
+{
+    s_frame_last = 0.0f;
+    s_frame_peak = 0.0f;
+    s_frame_count = 0;
+}
+
 void vqe_display_refresh(vqe_display_t * d)
 {
     if(!d || !d->root) return;
+
+    double t0 = frame_clock_ms();
 
     anim_update();
     vqe_layout(d->root, d->w, d->h);
@@ -89,6 +145,11 @@ void vqe_display_refresh(vqe_display_t * d)
         vqe_area_t screen = { 0, 0, d->w - 1, d->h - 1 };
         d->flush(d->flush_user, &screen, d->fb);
     }
+
+    float ms = (float)(frame_clock_ms() - t0);
+    s_frame_last = ms;
+    if(ms > s_frame_peak) s_frame_peak = ms;
+    s_frame_count++;
 }
 
 /*============================================================================
@@ -602,6 +663,7 @@ typedef struct {
     int32_t     from_i, to_i;
     uint8_t     from_b, to_b;
     uint32_t    start, dur;
+    vqe_ease_t  ease;
 } anim_t;
 
 static anim_t s_anims[VQE_ANIMS];
@@ -615,9 +677,37 @@ static anim_t * anim_slot(vqe_node_t * n)
     return &s_anims[0];
 }
 
-static float anim_ease(float t)
+float vqe_ease(vqe_ease_t ease, float t)
 {
-    return t * t * (3.0f - 2.0f * t);
+    if(t <= 0.0f) return 0.0f;
+    if(t >= 1.0f) return 1.0f;
+
+    switch(ease) {
+        case VQE_EASE_LINEAR:
+            return t;
+
+        case VQE_EASE_IN:
+            /* Quadratic in: starts slowly, so the eye reads acceleration. */
+            return t * t;
+
+        case VQE_EASE_OUT:
+            /* Quadratic out: most travel happens immediately. This is the
+             * default for UI motion because it feels responsive. */
+            return 1.0f - (1.0f - t) * (1.0f - t);
+
+        case VQE_EASE_IN_OUT:
+            /* Smoothstep: zero slope at both ends. */
+            return t * t * (3.0f - 2.0f * t);
+
+        case VQE_EASE_SOFT: {
+            /* Cubic out: faster decay than QUAD_OUT, good for long fades. */
+            float u = 1.0f - t;
+            return 1.0f - u * u * u;
+        }
+
+        default:
+            return t;
+    }
 }
 
 static void anim_update(void)
@@ -628,10 +718,13 @@ static void anim_update(void)
         anim_t * a = &s_anims[i];
         if(!a->active) continue;
 
+        /* A node deleted mid-flight must not be written to. */
+        if(!a->node) { a->active = false; continue; }
+
         float t = a->dur == 0 ? 1.0f
                               : (float)(now - a->start) / (float)a->dur;
         if(t > 1.0f) t = 1.0f;
-        float k = anim_ease(t);
+        float k = vqe_ease(a->ease, t);
 
         if(a->kind == ANIM_FADE) {
             int32_t v = a->from_b + (int32_t)((a->to_b - a->from_b) * k);
@@ -639,41 +732,63 @@ static void anim_update(void)
         }
         else {
             a->node->scroll_y = a->from_i
-                              + (int32_t)((a->to_i - a->from_i) * k);
+                              + (int32_t)((a->to_i - a->from_i) * k + 0.5f);
         }
 
         if(t >= 1.0f) a->active = false;
     }
 }
 
-void vqe_anim_fade(vqe_node_t * n, uint8_t to, uint32_t ms)
+bool vqe_anim_active(void)
 {
-    if(!n) return;
+    for(int i = 0; i < VQE_ANIMS; i++)
+        if(s_anims[i].active) return true;
+    return false;
+}
 
+static void anim_start(vqe_node_t * n, int kind, vqe_ease_t ease, uint32_t ms)
+{
     anim_t * a = anim_slot(n);
     a->active = true;
     a->node = n;
-    a->kind = ANIM_FADE;
-    a->from_b = n->style.opa;
-    a->to_b = to;
+    a->kind = kind;
     a->start = s_time;
     a->dur = ms;
+    a->ease = ease;
+}
+
+void vqe_anim_fade(vqe_node_t * n, uint8_t to, uint32_t ms)
+{
+    vqe_anim_fade_ease(n, to, ms, VQE_EASE_OUT);
+}
+
+void vqe_anim_fade_ease(vqe_node_t * n, uint8_t to, uint32_t ms,
+                        vqe_ease_t ease)
+{
+    if(!n) return;
+
+    anim_start(n, ANIM_FADE, ease, ms);
+    anim_t * a = anim_slot(n);
+    a->from_b = n->style.opa;
+    a->to_b = to;
 
     if(ms == 0) { n->style.opa = to; a->active = false; }
 }
 
 void vqe_anim_scroll(vqe_node_t * n, int32_t to, uint32_t ms)
 {
+    vqe_anim_scroll_ease(n, to, ms, VQE_EASE_OUT);
+}
+
+void vqe_anim_scroll_ease(vqe_node_t * n, int32_t to, uint32_t ms,
+                          vqe_ease_t ease)
+{
     if(!n) return;
 
+    anim_start(n, ANIM_SCROLL, ease, ms);
     anim_t * a = anim_slot(n);
-    a->active = true;
-    a->node = n;
-    a->kind = ANIM_SCROLL;
     a->from_i = n->scroll_y;
     a->to_i = to;
-    a->start = s_time;
-    a->dur = ms;
 
     if(ms == 0) { n->scroll_y = to; a->active = false; }
 }

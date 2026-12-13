@@ -148,13 +148,90 @@ milliseconds fed to `vqe_tick`.
 ## Animation
 
 ```c
-vqe_anim_fade(node, 255, 200);     /* subtree opacity, eased */
-vqe_anim_scroll(node, 0, 180);     /* scroll_y */
+vqe_anim_fade(node, 255, 200);              /* subtree opacity, EASE_OUT */
+vqe_anim_scroll(node, 0, 180);              /* scroll_y, EASE_OUT        */
+
+vqe_anim_fade_ease(node, 0, 400, VQE_EASE_SOFT);
+vqe_anim_scroll_ease(node, 0, 260, VQE_EASE_IN_OUT);
+
+if(vqe_anim_active()) vqe_display_refresh(d);
 ```
 
 16 slots. Values advance in `vqe_tick` and at the start of
-`vqe_display_refresh`. An animation stops when its node is deleted. There is
-no keyframe or colour animation.
+`vqe_display_refresh`. An animation stops when its node is deleted. Progress is
+computed from elapsed time, never from a frame count, so the same animation
+lands on the same value at 8 ms steps and at 33 ms steps.
+
+Five curves, all normalised to start at 0 and end at 1 with no overshoot:
+
+| Curve | Shape | Use for |
+|-------|-------|---------|
+| `VQE_EASE_LINEAR` | constant speed | progress bars, indeterminate sweeps |
+| `VQE_EASE_IN` | quadratic, slow start | things leaving the screen |
+| `VQE_EASE_OUT` | quadratic, fast start | **default**; anything the user triggered |
+| `VQE_EASE_IN_OUT` | smoothstep | scrolls to an anchor, sheets |
+| `VQE_EASE_SOFT` | cubic out | long fades, ambience |
+
+`vqe_ease(VQE_EASE_OUT, t)` is public so a component driving its own motion can
+reuse the same curves.
+
+There is no keyframe, colour or spring animation yet.
+
+## Frame statistics
+
+```c
+vqe_frame_reset();
+... draw frames ...
+vqe_frame_last_ms();    /* cost of the most recent refresh */
+vqe_frame_peak_ms();    /* worst refresh since the reset  */
+vqe_frame_count();
+```
+
+Smoothness is a worst-frame property, not an average one: at 60 Hz a frame has
+16.7 ms, and a single 30 ms frame is a visible hitch even if the mean is 4 ms.
+Use `peak` to detect that. The clock is `QueryPerformanceCounter` on Windows and
+`CLOCK_MONOTONIC` elsewhere, so the number is real wall time, not the virtual
+time fed to `vqe_tick`.
+
+`./build.sh smooth` asserts the peak stays under 16.7 ms for a 109-node screen.
+
+## Rendering cost
+
+Measured on the 360x640 reference dashboard (82 nodes), `gcc -O2`, UCRT64.
+Reproduce with `./build.sh smooth` and the numbers in `tools/smooth.c`.
+
+| Stage | Before | After |
+|-------|--------|-------|
+| full refresh | 6.25 ms | **1.04 ms** |
+| layout | 0.064 ms | 0.072 ms |
+| 340x44 card, r=12 | 0.170 ms | **0.012 ms** |
+| 340x44 card, r=0 | 0.146 ms | **0.003 ms** |
+| 340x44 border, r=12, 1 px | 0.171 ms | **0.016 ms** |
+| 340x44 gradient, r=12 | 0.171 ms | **0.009 ms** |
+| r=40 arc, 8 px, 270° | 0.222 ms | **0.033 ms** |
+| 60 single-line text rows | — | 0.498 ms |
+
+Four things account for it:
+
+1. **Per-row instead of per-pixel geometry.** A rounded rectangle only has a
+   curve inside its two r-wide corner squares. The fill emits those squares
+   column by column and writes the straight middle as a store, so a card costs
+   ~576 distance tests instead of ~15 000. Borders do the same for their ring.
+2. **Exact division by 255 replaced by shifts.** `(x + 1 + (x >> 8)) >> 8`
+   reproduces `x / 255` for every byte product, removing three integer
+   divisions from the blend. Verified exhaustively over 0..65535.
+3. **Single-pass strokes.** `vqe__canvas_line` and `vqe__canvas_arc` used to
+   stamp a rounded rect or a circle at every step, and at partial alpha the
+   stamps composited into each other — so a 45° line came out darker than a
+   horizontal one and beaded along its length. Both now evaluate coverage once
+   per pixel. Line weight is flat to 1.6 % across 0..90°, arc weight to 8 %.
+4. **O(1) glyph lookup.** The glyph cache was a linear array scanned per
+   advance and per blit, so a 40-character label did 1600 comparisons before
+   drawing a pixel. An open-addressed index keyed by code point makes it
+   5.3 ns/call.
+
+Rounded clips (`VQE_FLAG_CLIP`) also anti-alias their corners now, which costs
+one extra multiply per pixel inside a clipped subtree.
 
 ## Input
 
@@ -196,10 +273,14 @@ mechanical:
 | `vqg_paint_*` | writes `vqe_style_t` fields |
 | `vqg_skin_wear` | swap palette, replay styles |
 | `vqg_textbox` | `vqe_textarea` + `vqe_input_key` |
-| `vqg_picker` | `vqe_picker` (cycles; no popup) |
+| `vqg_picker` | `vqe_picker` (popup list, screen-capped and drag-scrollable) |
 | fonts | `vqe_font_open` |
 | labels, bars, sliders, switches, checkboxes, arcs, charts | VQE widgets of the same names |
 
-Missing for full parity: popup list, multi-line editor, animations (screen
-fade), keyboard traversal, opacity groups, clip to a rounded shape, gradients,
-and the chart/arc detail the kits use. These are engine features to add later.
+Everything the vocabulary needs is present: popup list, multi-line editor,
+screen fades, keyboard traversal, opacity groups, clip to a rounded shape,
+gradients, and the chart/arc detail the kits use.
+
+Still missing, and deliberately so: partial (damage-rectangle) redraw — every
+`vqe_display_refresh` paints all pixels — plus kerning, shaping, RTL and
+multi-touch.
