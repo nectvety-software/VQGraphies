@@ -41,6 +41,15 @@ typedef struct {
     bool squared;        /**< true: force right angles everywhere        */
     bool flat;           /**< true: no shadows, borders carry the depth  */
     bool uppercase_labels; /**< true: label buttons are upper-cased       */
+
+    /**
+     * Frosted backdrops: when >0, every surface is painted as a pane of glass
+     * — a blurred sample of what is behind it, at `glass_opa`, with a rim
+     * light. 0 keeps the skin opaque. 4..16 is the useful range.
+     */
+    int16_t glass;
+    /** How strongly the frosted sample replaces the surface's own fill. */
+    uint8_t glass_opa;
 } vqg_shape_traits_t;
 
 /**
@@ -68,6 +77,7 @@ const vqg_skin_t * vqg_skin_preset_ember(void);    /**< dark, warm, glowing     
 const vqg_skin_t * vqg_skin_preset_graphite(void); /**< dark, neutral, minimal   */
 const vqg_skin_t * vqg_skin_preset_paper(void);    /**< light, warm, editorial   */
 const vqg_skin_t * vqg_skin_preset_terminal(void); /**< black, mono, squared     */
+const vqg_skin_t * vqg_skin_preset_glass(void);    /**< frosted panes, light     */
 
 /** Number of built-in presets, and indexed access (0-based). */
 uint32_t           vqg_skin_preset_count(void);

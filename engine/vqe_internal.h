@@ -12,15 +12,7 @@
  * CANVAS
  *===========================================================================*/
 
-typedef struct {
-    uint32_t * fb;
-    int32_t    w, h;
-    int32_t    stride;        /**< pixels per row (>= w when padded) */
-    vqe_area_t clip;
-    int16_t    clip_radius;   /**< rounded clip at the corners      */
-    uint8_t    opa;           /**< group opacity for this subtree   */
-} vqe_canvas_t;
-
+/* vqe_canvas_t is declared in vqe.h so hosts can paint a backdrop. */
 void vqe__canvas_init(vqe_canvas_t * c, uint32_t * fb, int32_t w, int32_t h);
 void vqe__canvas_set_stride(vqe_canvas_t * c, int32_t stride);
 void vqe__canvas_fill(vqe_canvas_t * c, vqe_area_t area, vqe_color_t colour);
@@ -50,6 +42,30 @@ void vqe__canvas_border_sides(vqe_canvas_t * c, vqe_area_t area, int16_t radius,
                               uint8_t sides);
 void vqe__put_px(vqe_canvas_t * c, int32_t x, int32_t y,
                  vqe_color_t colour, uint8_t alpha);
+
+/**
+ * Replace the pixels inside a rounded rect with a blurred sample of what is
+ * already there, so the result reads as frosted glass rather than a tinted
+ * overlay.
+ *
+ * @param radius  blur radius in pixels, 1..; larger is softer and slower
+ * @param opa     0..255, where 255 replaces the area outright and lower values
+ *                blend the blur back toward whatever was there
+ */
+void vqe__canvas_frost(vqe_canvas_t * c, vqe_area_t area, int16_t radius,
+                       int32_t blur, uint8_t opa);
+
+/**
+ * Blend a colour over a rounded rect with a vertical alpha ramp, strongest at
+ * the top and gone by @p depth pixels down.
+ *
+ * This is the specular sheen of a glass edge: a sheet of glass catches light
+ * along its upper rim, and that one highlight is most of what separates "a
+ * translucent box" from "a piece of glass". Cheap: one alpha per row, then a
+ * run of pixels.
+ */
+void vqe__canvas_veil(vqe_canvas_t * c, vqe_area_t area, int16_t radius,
+                      int32_t depth, vqe_color_t colour, uint8_t opa);
 
 vqe_area_t vqe__clip_intersect(vqe_area_t a, vqe_area_t b);
 bool       vqe__clip_empty(vqe_area_t a);

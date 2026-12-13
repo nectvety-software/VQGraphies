@@ -147,6 +147,27 @@ typedef struct {
      */
     uint8_t  overscroll;
     uint8_t  overscroll_resist;
+
+    /**
+     * Frosted backdrop, in pixels.
+     *
+     * >0 makes a node sample what is already painted underneath it, blur it by
+     * this radius, and use that as the fill instead of `bg`. That is what
+     * turns a translucent panel into glass: a plain alpha blend shows the
+     * content behind it sharply, which reads as a coloured overlay; a blur of
+     * the same content reads as a material.
+     *
+     * 0 disables it. 4..16 is the useful range; the cost is linear in the
+     * radius and independent of the radius in area.
+     */
+    uint8_t  frost;
+
+    /**
+     * Strength of the frosted sample, 0..255, where 255 means the blur fully
+     * replaces the fill. Lower values mix the blur back toward `bg`, which is
+     * how a very subtle pane stays legible over busy content.
+     */
+    uint8_t  frost_opa;
 } vqe_style_t;
 
 enum {
@@ -373,6 +394,26 @@ int32_t vqe_font_width(vqe_font_t * font, const char * text, int32_t max_w);
 typedef void (*vqe_flush_cb)(void * user, const vqe_area_t * area,
                              const uint32_t * fb);
 
+/** A drawing surface: framebuffer plus clip and opacity state. */
+typedef struct {
+    uint32_t * fb;
+    int32_t    w, h;
+    int32_t    stride;
+    vqe_area_t clip;
+    int32_t    clip_radius;
+    uint8_t    opa;
+} vqe_canvas_t;
+
+/**
+ * Paints everything below the root, before the tree is drawn.
+ *
+ * A frosted surface samples what is already in the framebuffer, so it needs
+ * something to sample. A host that wants glass — or any photographic backdrop —
+ * installs one of these and paints into the supplied canvas. Not calling
+ * anything leaves the plain clear in place.
+ */
+typedef bool (*vqe_backdrop_cb)(void * user, vqe_canvas_t * canvas);
+
 vqe_display_t * vqe_display_create(int32_t w, int32_t h, uint32_t * fb);
 void            vqe_display_free(vqe_display_t * d);
 void            vqe_display_set_root(vqe_display_t * d, vqe_node_t * root);
@@ -384,6 +425,9 @@ void            vqe_display_set_fb_stride(vqe_display_t * d, uint32_t * fb,
                                           int32_t stride);
 void            vqe_display_set_flush(vqe_display_t * d,
                                       vqe_flush_cb cb, void * user);
+/** Install a painter for everything below the root. Pass NULL to clear. */
+void            vqe_display_set_backdrop(vqe_display_t * d,
+                                         vqe_backdrop_cb cb, void * user);
 /** Layout the root tree and draw it into the framebuffer. */
 void            vqe_display_refresh(vqe_display_t * d);
 

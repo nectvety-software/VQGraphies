@@ -164,9 +164,11 @@ typedef struct {
 typedef struct { int32_t v[VQG_METRIC_COUNT]; } vqg_metric_ramp_t;
 
 typedef struct {
-    bool squared;
-    bool flat;
-    bool uppercase_labels;
+    bool     squared;
+    bool     flat;
+    bool     uppercase_labels;
+    int16_t  glass;      /* backdrop blur radius; 0 = opaque skin */
+    uint8_t  glass_opa;  /* 0..255, how hard the blur overrides the fill */
 } vqg_shape_traits_t;
 
 typedef struct {
@@ -184,6 +186,7 @@ const vqg_skin_t * vqg_skin_preset_ember(void);
 const vqg_skin_t * vqg_skin_preset_graphite(void);
 const vqg_skin_t * vqg_skin_preset_paper(void);
 const vqg_skin_t * vqg_skin_preset_terminal(void);
+const vqg_skin_t * vqg_skin_preset_glass(void);
 uint32_t           vqg_skin_preset_count(void);
 const vqg_skin_t * vqg_skin_preset_at(uint32_t index);
 

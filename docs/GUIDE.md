@@ -205,6 +205,40 @@ vqg_skin_wear_skin(my_skin);       /* by pointer; enrol first */
 vqg_skin_cycle(1);                 /* next preset */
 ```
 
+Six presets: `aurora`, `ember`, `graphite`, `paper`, `terminal`, `glass`.
+
+### Glass
+
+`glass` is the only preset that is a *material* rather than a palette. Its
+`shape.glass` is nonzero, so every raised and floating surface — cards, the
+app bar, dialogs, sheets — is painted as a pane: a blurred sample of whatever
+is behind it, a light tint, and a specular band along the top rim. Flat
+surfaces stay solid, which is what makes the raised ones read as glass by
+contrast rather than by colour.
+
+Glass needs something to refract. Supply a backdrop, or the panes blur black:
+
+```c
+static bool backdrop(void * user, vqe_canvas_t * c)
+{
+    /* Paint the wallpaper / photo / previous frame here. */
+    return true;
+}
+
+vqe_display_set_backdrop(display, backdrop, my_state);
+```
+
+A glass skin also leaves the sheet canvas open (`bg_opa = 0`), so the host's
+backdrop shows through the page instead of being covered by one flat colour.
+
+Any skin can borrow the look — it is a trait, not a name:
+
+```c
+mine = *vqg_skin_preset_aurora();
+mine.shape.glass = 14;      /* px of blur; 0 keeps the skin opaque */
+mine.shape.glass_opa = 178; /* how hard the blur overrides the fill */
+```
+
 ### Custom skin
 
 Copy a preset, change fields, enrol it. Fonts are loaded by the preset; if you

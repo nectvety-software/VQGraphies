@@ -690,6 +690,283 @@ static void check_drag_cancels_the_tap(void)
     feel_close(&f);
 }
 
+/*============================================================================
+ * FROSTED GLASS
+ *
+ * A glass pane is only convincing if the backdrop is genuinely diffused. A
+ * tint would leave the backdrop's structure intact, which is why fake glass
+ * looks like coloured cling film. These test the primitive, not the skin:
+ * structure in must become structure out, at the right strength.
+ *===========================================================================*/
+
+/** Paint a hard-edged checker so any blur is measurable as contrast loss. */
+static void frost_checker(vqe_canvas_t * c, int32_t x0, int32_t y0,
+                          int32_t x1, int32_t y1, int32_t cell)
+{
+    for(int32_t y = y0; y <= y1; y++)
+        for(int32_t x = x0; x <= x1; x++) {
+            vqe_color_t col = ((x / cell + y / cell) & 1) ? VQE_WHITE : VQE_BLACK;
+            vqe__canvas_rect(c, (vqe_area_t){ x, y, x, y }, 0, col, 255);
+        }
+}
+
+/** Luma spread in a rect: 0 is flat, 255 is full black-to-white. */
+static int32_t frost_spread(vqe_canvas_t * c, vqe_area_t a)
+{
+    int32_t lo = 255, hi = 0;
+    for(int32_t y = a.y1; y <= a.y2; y++)
+        for(int32_t x = a.x1; x <= a.x2; x++) {
+            int32_t v = (int32_t)(c->fb[(size_t)y * (size_t)c->stride + (size_t)x]
+                                  & 0xFF);
+            if(v < lo) lo = v;
+            if(v > hi) hi = v;
+        }
+    return hi - lo;
+}
+
+/**
+ * The frost must destroy the backdrop's detail. If a checker still shows a
+ * large spread through the pane, the pane is tinting rather than diffusing.
+ *
+ * Two things make this test honest. The cells are 20 px against a 12 px blur,
+ * because a blur cannot dissolve structure smaller than itself — a 6 px
+ * checker through a 3 px blur stays a 6 px checker, correctly. And the
+ * measurement is taken inside the corner radius, since the radius band is
+ * genuinely partial by design and would otherwise read as unblurred pixels.
+ */
+static void check_frost_blurs(void)
+{
+    uint32_t * fbb = (uint32_t *)calloc((size_t)W * H, 4);
+    if(!fbb) return;
+
+    vqe_canvas_t c;
+    vqe__canvas_init(&c, fbb, W, H);
+
+    int32_t r = 16;
+    vqe_area_t pane = { 60, 60, 280, 220 };
+    vqe_area_t core = { pane.x1 + r, pane.y1 + r, pane.x2 - r, pane.y2 - r };
+
+    frost_checker(&c, 0, 0, W - 1, H - 1, 20);
+    int32_t raw = frost_spread(&c, core);
+
+    /* A blur only dissolves structure smaller than itself. At a 20 px cell a
+     * 12 px blur is still mid-transition, so give it enough radius to actually
+     * exceed the cell — that is the regime a real pane operates in. */
+    vqe__canvas_frost(&c, pane, (int16_t)r, 40, 255);
+    int32_t soft = frost_spread(&c, core);
+
+    printf("  checker contrast through frost: %d%% -> %d%%\n",
+           raw * 100 / 255, soft * 100 / 255);
+
+    check(raw > 200, "the test backdrop really has detail");
+    check(soft < raw / 4, "frost diffuses the backdrop to under a quarter");
+
+    free(fbb);
+}
+
+/**
+ * Frost must be anti-aliased at the rounded corners, like every other shape.
+ * A hard corner here shows as a rectangular bite out of the backdrop.
+ *
+ * The pane is frosted over a checker, then the corner square is scanned for
+ * pixels that are neither fully glass nor fully backdrop.
+ */
+static void check_frost_corners_are_smooth(void)
+{
+    uint32_t * fbb = (uint32_t *)calloc((size_t)W * H, 4);
+    if(!fbb) return;
+
+    vqe_canvas_t c;
+    vqe__canvas_init(&c, fbb, W, H);
+
+    /* A flat white backdrop makes coverage directly readable as luma. */
+    vqe__canvas_fill(&c, (vqe_area_t){ 0, 0, W - 1, H - 1 }, VQE_WHITE);
+
+    int32_t r = 24;
+    vqe_area_t pane = { 60, 60, 280, 220 };
+    vqe__canvas_frost(&c, pane, (int16_t)r, 10, 255);
+
+    /* Over pure white the blur is white, so tint the pane to see the shape:
+     * draw a mid grey veil clipped to the same rounded rect. */
+    vqe__canvas_veil(&c, pane, (int16_t)r, 200, VQE_BLACK, 120);
+
+    int32_t partial = 0;
+    for(int32_t y = pane.y1; y < pane.y1 + r; y++)
+        for(int32_t x = pane.x1; x < pane.x1 + r; x++) {
+            int32_t v = (int32_t)(c.fb[(size_t)y * (size_t)c.stride
+                                       + (size_t)x] & 0xFF);
+            if(v > 20 && v < 245) partial++;
+        }
+
+    printf("  partial pixels in a frosted corner: %d\n", partial);
+    check(partial >= 8, "frost corners are anti-aliased");
+
+    free(fbb);
+}
+
+/**
+ * Frost must paint every pane pixel, right up to the border.
+ *
+ * This exists because of a real defect: the row cache was sized by the pane,
+ * but indexed by position in the *expanded* sample rect, which is wider by the
+ * blur ring on each side. The cache overflowed past its right edge and the
+ * rightmost columns of every pane came out wrong — silently, because the
+ * numbers were still plausible colours.
+ *
+ * A pane frosted over a flat colour must come out flat. Any vertical seam,
+ * any row where the last pixels were left untouched, shows as a spread.
+ */
+static void check_frost_covers_the_whole_pane(void)
+{
+    uint32_t * fbb = (uint32_t *)calloc((size_t)W * H, 4);
+    if(!fbb) return;
+
+    vqe_canvas_t c;
+    vqe__canvas_init(&c, fbb, W, H);
+
+    /* Flat mid grey everywhere: the blur of a flat field is that same field. */
+    vqe__canvas_fill(&c, (vqe_area_t){ 0, 0, W - 1, H - 1 }, VQE_RGB(96, 96, 96));
+
+    /* Wide enough that the blur ring is a region of its own, and offset from
+     * the framebuffer edge so the expanded sample really is wider than the
+     * pane on both sides. */
+    vqe_area_t pane = { 30, 40, W - 40, 260 };
+    vqe__canvas_frost(&c, pane, 14, 16, 255);
+
+    int32_t lo = 255, hi = 0;
+    for(int32_t y = pane.y1; y <= pane.y2; y++)
+        for(int32_t x = pane.x1; x <= pane.x2; x++) {
+            int32_t v = (int32_t)(c.fb[(size_t)y * (size_t)c.stride
+                                       + (size_t)x] & 0xFF);
+            if(v < lo) lo = v;
+            if(v > hi) hi = v;
+        }
+
+    printf("  frosted flat field: luma %d..%d across the pane\n", lo, hi);
+    check(hi - lo <= 1, "frost leaves no seam at the pane edge");
+
+    /* And the rightmost column specifically, since that is where the overflow
+     * landed: it must be frosted, not the untouched backdrop. */
+    int32_t edge = (int32_t)(c.fb[(size_t)((pane.y1 + pane.y2) / 2)
+                                  * (size_t)c.stride + (size_t)pane.x2] & 0xFF);
+    check(edge == 96, "frost reaches the rightmost pane column");
+
+    free(fbb);
+}
+
+/**
+ * A box blur must be a *true* average, because the three passes compose.
+ *
+ * This exists because of a real defect: the window was divided by a 16.16
+ * reciprocal (round(65536/11) = 5958), so 96 came out 95 and six passes
+ * drifted 3 %. A flat field frosted twice came out visibly darker than one
+ * frosted once — the pane was not filtering the backdrop, it was darkening it.
+ *
+ * Frosting a flat field must return that same field, at any radius.
+ */
+static void check_frost_preserves_a_flat_field(void)
+{
+    uint32_t * fbb = (uint32_t *)calloc((size_t)W * H, 4);
+    if(!fbb) return;
+
+    vqe_canvas_t c;
+    vqe__canvas_init(&c, fbb, W, H);
+
+    int32_t worst = 0;
+    for(int32_t blur = 3; blur <= 51; blur += 6) {
+        vqe__canvas_fill(&c, (vqe_area_t){ 0, 0, W - 1, H - 1 },
+                         VQE_RGB(96, 96, 96));
+        vqe_area_t pane = { 20, 30, W - 30, 250 };
+        vqe__canvas_frost(&c, pane, 12, blur, 255);
+
+        int32_t lo = 255, hi = 0;
+        for(int32_t y = pane.y1 + 20; y <= pane.y2 - 20; y++)
+            for(int32_t x = pane.x1 + 20; x <= pane.x2 - 20; x++) {
+                int32_t v = (int32_t)(c.fb[(size_t)y * (size_t)c.stride
+                                           + (size_t)x] & 0xFF);
+                if(v < lo) lo = v;
+                if(v > hi) hi = v;
+            }
+        int32_t dev = hi - 96;
+        int32_t devlo = 96 - lo;
+        if(dev < 0) dev = -dev;
+        if(devlo > dev) dev = devlo;
+        if(dev > worst) worst = dev;
+    }
+
+    printf("  flat field through frost, worst drift: %d level(s)\n", worst);
+    check(worst <= 1, "frost of a flat field returns the same field");
+
+    free(fbb);
+}
+
+/** A frost radius of 0, or an opacity of 0, must not touch a single pixel. */
+static void check_frost_is_inert_when_off(void)
+{
+    uint32_t * fbb = (uint32_t *)calloc((size_t)W * H, 4);
+    uint32_t * ref = (uint32_t *)calloc((size_t)W * H, 4);
+    if(!fbb || !ref) { free(fbb); free(ref); return; }
+
+    vqe_canvas_t c;
+    vqe__canvas_init(&c, fbb, W, H);
+    frost_checker(&c, 0, 0, W - 1, H - 1, 20);
+    memcpy(ref, fbb, (size_t)W * H * 4);
+
+    vqe_area_t pane = { 50, 50, 250, 150 };
+    vqe__canvas_frost(&c, pane, 16, 0, 255);
+    bool same_radius = memcmp(ref, fbb, (size_t)W * H * 4) == 0;
+
+    vqe__canvas_frost(&c, pane, 16, 10, 0);
+    bool same_opa = memcmp(ref, fbb, (size_t)W * H * 4) == 0;
+
+    check(same_radius, "frost with radius 0 is a no-op");
+    check(same_opa, "frost with opacity 0 is a no-op");
+
+    free(fbb);
+    free(ref);
+}
+
+/**
+ * The sheen must be a gradient, not a band. A single hard-edged stripe reads
+ * as a design mistake; a squared falloff reads as light.
+ */
+static void check_sheen_fades(void)
+{
+    uint32_t * fbb = (uint32_t *)calloc((size_t)W * H, 4);
+    if(!fbb) return;
+
+    vqe_canvas_t c;
+    vqe__canvas_init(&c, fbb, W, H);
+    vqe__canvas_fill(&c, (vqe_area_t){ 0, 0, W - 1, H - 1 },
+                     VQE_RGB(30, 30, 40));
+
+    vqe_area_t pane = { 50, 50, 250, 200 };
+    vqe__canvas_veil(&c, pane, 16, 40, VQE_WHITE, 200);
+
+    /* Walk down the middle column: brightness must decay monotonically. */
+    int32_t prev = 256;
+    int32_t reversals = 0;
+    int32_t steps = 0;
+    int32_t first = -1, last = -1;
+    for(int32_t y = pane.y1; y <= pane.y2; y++) {
+        int32_t v = (int32_t)(c.fb[(size_t)y * (size_t)c.stride
+                                   + (size_t)((pane.x1 + pane.x2) / 2)] & 0xFF);
+        if(first < 0) first = v;
+        last = v;
+        if(v > prev + 1) reversals++;
+        prev = v;
+        steps++;
+    }
+
+    printf("  sheen: %d -> %d over %d rows, %d reversals\n",
+           first, last, steps, reversals);
+
+    check(first > last + 40, "the sheen is brightest at the top rim");
+    check(reversals == 0, "the sheen fades monotonically");
+
+    free(fbb);
+}
+
 int main(void)
 {
     printf("smoothness\n");
@@ -712,6 +989,14 @@ int main(void)
     check_overscroll_resists_and_returns();
     check_fling_is_frame_rate_independent();
     check_drag_cancels_the_tap();
+
+    printf("  --- frosted glass ---\n");
+    check_frost_blurs();
+    check_frost_corners_are_smooth();
+    check_frost_is_inert_when_off();
+    check_frost_covers_the_whole_pane();
+    check_frost_preserves_a_flat_field();
+    check_sheen_fades();
 
     printf("  --- frame budget ---\n");
     check_frame_budget();

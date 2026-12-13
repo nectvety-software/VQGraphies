@@ -8,6 +8,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /*============================================================================
@@ -599,6 +600,460 @@ void vqe__canvas_arc(vqe_canvas_t * c, int32_t cx, int32_t cy, int32_t r,
 }
 
 /*============================================================================
+ * FROSTED BACKDROP
+ *
+ * The engine paints in order into one framebuffer, so at the moment a panel
+ * draws, everything behind it is already there. That is the whole trick: a
+ * glass pane is a *sample* of the backdrop, blurred.
+ *
+ * The blur is computed on a *downsampled* copy. This is not an approximation
+ * for speed's sake — a box blur IS a low-pass filter, so any detail finer than
+ * the kernel is being thrown away by definition. Averaging 2x2 blocks before
+ * blurring discards exactly the frequencies the blur would discard anyway, and
+ * turns four pixels of work into one. The result is upsambled bilinearly, which
+ * is smoother than nearest-neighbour and costs nothing extra.
+ *
+ * Three separable box blurs approximate a Gaussian well enough that the result
+ * reads as diffusion rather than as a box. Each pass is a sliding-window sum
+ * (O(1) per pixel regardless of radius) over a row-major array, so cost is
+ * dominated by pixel count and the radius rides for free.
+ *
+ * Two details that matter for how it looks:
+ *
+ *   - The sample is taken over the rect *expanded* by the blur, so the blur
+ *     near the edge has real data instead of being fed the pane's own fill.
+ *     Sampling only the rect and clamping at the border bunches the edge
+ *     pixels inward and leaves a bright rim, which is the usual giveaway of a
+ *     fake glass effect.
+ *   - Coverage uses corner_alpha(), the same function the fills use, so the
+ *     frosted edge lands on exactly the same anti-aliased pixels as the shape
+ *     it replaces.
+ *===========================================================================*/
+
+/**
+ * Downsample factor, as a power of two. 2 halves each dimension, so the blur
+ * touches a quarter of the pixels. The kernel is at least 3x3 at this point, so
+ * the pre-averaging is far below the blur's own cutoff and is genuinely
+ * lossless in practice.
+ */
+#define FROST_SHIFT 1
+#define FROST_DOWN  (1 << FROST_SHIFT)
+
+static inline uint32_t frost_vblend(uint32_t a, uint32_t b, uint32_t ia,
+                                    uint32_t wa);
+static inline void frost_blend(uint32_t * line, int32_t x, uint32_t src,
+                               uint8_t alpha);
+
+
+/**
+ * Horizontal half of the bilinear upsample: interpolate one source row to the
+ * pane's width and cache it. Split from the vertical half so a row's work is
+ * reused by every output row that samples the same block.
+ */
+static inline uint32_t frost_hsample(const uint32_t * buf, int32_t bw,
+                                     int32_t x, int32_t y0)
+{
+    int32_t x0 = x >> FROST_SHIFT;
+    uint32_t wx = (uint32_t)((x - (x0 << FROST_SHIFT)) << (8 - FROST_SHIFT));
+    int32_t x1 = x0 + 1;
+    if(x1 >= bw) x1 = bw - 1;
+
+    const uint32_t * r = buf + (size_t)y0 * (size_t)bw;
+    uint32_t p0 = r[x0], p1 = r[x1];
+    uint32_t iwx = 256u - wx;
+
+    uint32_t rr = (((p0 >> 16) & 0xFF) * iwx + ((p1 >> 16) & 0xFF) * wx) >> 8;
+    uint32_t gg = (((p0 >> 8) & 0xFF) * iwx + ((p1 >> 8) & 0xFF) * wx) >> 8;
+    uint32_t bb = ((p0 & 0xFF) * iwx + (p1 & 0xFF) * wx) >> 8;
+    return (rr << 16) | (gg << 8) | bb;
+}
+
+/** Vertical half of the bilinear upsample, on two horizontally-blended rows. */
+static inline uint32_t frost_vblend(uint32_t a, uint32_t b, uint32_t ia,
+                                    uint32_t wa)
+{
+    uint32_t rr = ((((a >> 16) & 0xFF) * ia + ((b >> 16) & 0xFF) * wa) >> 8);
+    uint32_t gg = ((((a >> 8) & 0xFF) * ia + ((b >> 8) & 0xFF) * wa) >> 8);
+    uint32_t bb = (((a & 0xFF) * ia + (b & 0xFF) * wa) >> 8);
+    return (rr << 16) | (gg << 8) | bb;
+}
+
+/** Horizontal box blur over one row of packed pixels. */
+static void blur_row(uint32_t * src, uint32_t * dst, int32_t n, int32_t r)
+{
+    if(r < 1) {
+        if(src != dst) memcpy(dst, src, (size_t)n * 4);
+        return;
+    }
+
+    uint32_t sum_r = 0, sum_g = 0, sum_b = 0;
+    int32_t win = r * 2 + 1;
+    /* Reciprocal as 23.9 fixed point, rounded *up*.
+     *
+     * A plain 16.16 reciprocal is not precise enough: inv = round(65536/11)
+     * makes 96 come out 95, and six passes drift 3 % — a flat field frosted
+     * twice is visibly darker than once. Rounding up at 2^23 instead keeps the
+     * product above the true average by at most sum/2^23, which is far below
+     * one level, so the average is exact and passes compose. A real division
+     * would also be exact but costs 1.2 ms on a card-sized pane.
+     *
+     * No overflow: 255*win * ceil(2^23/win) is about 255*2^23 for any window,
+     * which fits in uint32 with a factor of two to spare. */
+    uint32_t inv = (8388608u + (uint32_t)win - 1u) / (uint32_t)win;
+
+
+    /* Prime the window with the left edge clamped. */
+    uint32_t first = src[0];
+    sum_r = ((first >> 16) & 0xFF) * (uint32_t)(r + 1);
+    sum_g = ((first >> 8) & 0xFF) * (uint32_t)(r + 1);
+    sum_b = (first & 0xFF) * (uint32_t)(r + 1);
+    for(int32_t i = 1; i <= r && i < n; i++) {
+        uint32_t p = src[i];
+        sum_r += (p >> 16) & 0xFF;
+        sum_g += (p >> 8) & 0xFF;
+        sum_b += p & 0xFF;
+    }
+
+    for(int32_t x = 0; x < n; x++) {
+        dst[x] = (((sum_r * inv) >> 23) << 16)
+                 | (((sum_g * inv) >> 23) << 8)
+                 | ((sum_b * inv) >> 23);
+
+        /* Slide: drop x-r, add x+r+1, both clamped to the row. */
+        int32_t out = x - r;
+        int32_t in = x + r + 1;
+        if(out < 0) out = 0;
+        if(in >= n) in = n - 1;
+
+        uint32_t po = src[out];
+        uint32_t pi = src[in];
+        sum_r += ((pi >> 16) & 0xFF) - ((po >> 16) & 0xFF);
+        sum_g += ((pi >> 8) & 0xFF) - ((po >> 8) & 0xFF);
+        sum_b += (pi & 0xFF) - (po & 0xFF);
+    }
+}
+
+/** Vertical box blur over one column of packed pixels. */
+static void blur_col(uint32_t * buf, int32_t n, int32_t stride, int32_t r)
+{
+    if(r < 1) return;
+
+    uint32_t sum_r = 0, sum_g = 0, sum_b = 0;
+    int32_t win = r * 2 + 1;
+    /* Reciprocal as 23.9 fixed point, rounded *up*.
+     *
+     * A plain 16.16 reciprocal is not precise enough: inv = round(65536/11)
+     * makes 96 come out 95, and six passes drift 3 % — a flat field frosted
+     * twice is visibly darker than once. Rounding up at 2^23 instead keeps the
+     * product above the true average by at most sum/2^23, which is far below
+     * one level, so the average is exact and passes compose. A real division
+     * would also be exact but costs 1.2 ms on a card-sized pane.
+     *
+     * No overflow: 255*win * ceil(2^23/win) is about 255*2^23 for any window,
+     * which fits in uint32 with a factor of two to spare. */
+    uint32_t inv = (8388608u + (uint32_t)win - 1u) / (uint32_t)win;
+
+
+    uint32_t first = buf[0];
+    sum_r = ((first >> 16) & 0xFF) * (uint32_t)(r + 1);
+    sum_g = ((first >> 8) & 0xFF) * (uint32_t)(r + 1);
+    sum_b = (first & 0xFF) * (uint32_t)(r + 1);
+    for(int32_t i = 1; i <= r && i < n; i++) {
+        uint32_t p = buf[(size_t)i * (size_t)stride];
+        sum_r += (p >> 16) & 0xFF;
+        sum_g += (p >> 8) & 0xFF;
+        sum_b += p & 0xFF;
+    }
+
+    for(int32_t y = 0; y < n; y++) {
+        buf[(size_t)y * (size_t)stride] = (((sum_r * inv) >> 23) << 16)
+                                          | (((sum_g * inv) >> 23) << 8)
+                                          | ((sum_b * inv) >> 23);
+
+        int32_t out = y - r;
+        int32_t in = y + r + 1;
+        if(out < 0) out = 0;
+        if(in >= n) in = n - 1;
+
+        uint32_t po = buf[(size_t)out * (size_t)stride];
+        uint32_t pi = buf[(size_t)in * (size_t)stride];
+        sum_r += ((pi >> 16) & 0xFF) - ((po >> 16) & 0xFF);
+        sum_g += ((pi >> 8) & 0xFF) - ((po >> 8) & 0xFF);
+        sum_b += (pi & 0xFF) - (po & 0xFF);
+    }
+}
+
+void vqe__canvas_frost(vqe_canvas_t * c, vqe_area_t area, int16_t radius,
+                       int32_t blur, uint8_t opa)
+{
+    if(!c || blur < 1 || opa == 0) return;
+
+    /* One pass is a hard box; three is close enough to a Gaussian that the
+     * eye reads diffusion rather than a square kernel. */
+    int32_t pass = blur / 3;
+    if(pass < 1) pass = 1;
+
+    /* Sample a ring of `pass` beyond the rect so the blur has real neighbours
+     * at the edge instead of being clamped into a rim. The ring is in *blur*
+     * units, so scale it to sample-space. */
+    int32_t ring = pass / FROST_DOWN;
+    if(ring < 1) ring = 1;
+
+    vqe_area_t sample = area;
+    sample.x1 -= pass;
+    sample.y1 -= pass;
+    sample.x2 += pass;
+    sample.y2 += pass;
+
+    vqe_area_t a = vqe__clip_intersect(sample, c->clip);
+    if(vqe__clip_empty(a)) return;
+
+    /* Downsample the backdrop. Averaging a FROST_DOWN x FROST_DOWN block before
+     * blurring throws away only what the blur would throw away anyway. */
+    int32_t sw = vqe_area_w(a);
+    int32_t sh = vqe_area_h(a);
+    int32_t bw = (sw + FROST_DOWN - 1) / FROST_DOWN;
+    int32_t bh = (sh + FROST_DOWN - 1) / FROST_DOWN;
+    if(bw < 1) bw = 1;
+    if(bh < 1) bh = 1;
+
+    uint32_t * tmp = (uint32_t *)malloc((size_t)bw * (size_t)bh * 4);
+    uint32_t * row = (uint32_t *)malloc((size_t)(bw > bh ? bw : bh) * 4);
+    if(!tmp || !row) { free(tmp); free(row); return; }
+
+    const int32_t area_cnt = FROST_DOWN * FROST_DOWN;
+    for(int32_t by = 0; by < bh; by++) {
+        for(int32_t bx = 0; bx < bw; bx++) {
+            uint32_t sr = 0, sg = 0, sb = 0;
+            int32_t got = 0;
+            for(int32_t dy = 0; dy < FROST_DOWN; dy++) {
+                int32_t y = a.y1 + by * FROST_DOWN + dy;
+                if(y > a.y2) break;
+                const uint32_t * line = &c->fb[(size_t)y * (size_t)c->stride
+                                               + (size_t)a.x1];
+                for(int32_t dx = 0; dx < FROST_DOWN; dx++) {
+                    int32_t x = bx * FROST_DOWN + dx;
+                    if(x >= sw) break;
+                    uint32_t p = line[x];
+                    sr += (p >> 16) & 0xFF;
+                    sg += (p >> 8) & 0xFF;
+                    sb += p & 0xFF;
+                    got++;
+                }
+            }
+            /* Edge blocks are short; normalise by what was actually summed. */
+            if(got < 1) got = 1;
+            if(got != area_cnt) {
+                /* Round to nearest so a short block does not darken the edge. */
+                sr = (sr + (uint32_t)(got / 2)) / (uint32_t)got;
+                sg = (sg + (uint32_t)(got / 2)) / (uint32_t)got;
+                sb = (sb + (uint32_t)(got / 2)) / (uint32_t)got;
+            }
+            else {
+                sr /= (uint32_t)area_cnt;
+                sg /= (uint32_t)area_cnt;
+                sb /= (uint32_t)area_cnt;
+            }
+            tmp[(size_t)by * (size_t)bw + (size_t)bx] =
+                (sr << 16) | (sg << 8) | sb;
+        }
+    }
+
+    /* Three separable passes, at downsampled size. */
+    for(int k = 0; k < 3; k++) {
+        for(int32_t y = 0; y < bh; y++) {
+            blur_row(&tmp[(size_t)y * (size_t)bw], row, bw, ring);
+            memcpy(&tmp[(size_t)y * (size_t)bw], row, (size_t)bw * 4);
+        }
+        for(int32_t x = 0; x < bw; x++) blur_col(&tmp[x], bh, bw, ring);
+    }
+    free(row);
+
+    /* Composite the blur back inside the rounded shape. */
+    int32_t max_r = (vqe_area_w(area) < vqe_area_h(area)
+                     ? vqe_area_w(area) : vqe_area_h(area)) / 2;
+    if(radius > max_r) radius = (int16_t)max_r;
+    if(radius < 0) radius = 0;
+
+    int32_t cx_l = area.x1 + radius;
+    int32_t cx_r = area.x2 - radius;
+    int32_t cy_t = area.y1 + radius;
+    int32_t cy_b = area.y2 - radius;
+
+    uint8_t outer = opa;
+    if(c->opa < 255) outer = (uint8_t)div255((uint32_t)outer * c->opa);
+
+    /* Row cache. At a down factor of 2 each pair of output rows shares one
+     * vertically interpolated pair of source rows, so the horizontal pass is
+     * done once per *source* row and reused. Two source rows are kept alive:
+     * the current block's two rows, and the incoming one.
+     *
+     * Sized by the *sampled* rect, not the pane: the index is x - a.x1 and `a`
+     * is the sample expanded by the blur ring, so it is wider than the pane.
+     * Sizing by the pane overflows the right edge. */
+    int32_t cache_w = vqe_area_w(a);
+    uint32_t * lcache[2] = { NULL, NULL };
+    lcache[0] = (uint32_t *)malloc((size_t)cache_w * 4);
+    lcache[1] = (uint32_t *)malloc((size_t)cache_w * 4);
+    if(!lcache[0] || !lcache[1]) {
+        free(lcache[0]); free(lcache[1]); free(tmp); return;
+    }
+    int32_t cache_block = -1;   /* source block currently in lcache */
+
+    for(int32_t y = area.y1; y <= area.y2; y++) {
+        if(y < a.y1 || y > a.y2) continue;
+
+        int32_t sy = y - a.y1;
+        bool top = y < cy_t;
+        bool bot = y > cy_b;
+
+        int32_t y0 = sy >> FROST_SHIFT;
+        uint32_t wy = (uint32_t)((sy - (y0 << FROST_SHIFT)) << (8 - FROST_SHIFT));
+
+        /* Refill the cache only when the block changes: two consecutive output
+         * rows always share a block when FROST_SHIFT is 1, and every block is
+         * two output rows when it is 1. Refilling on block change is exactly
+         * the reuse we want, and still correct for any shift. */
+        if(y0 != cache_block) {
+            int32_t r1i = y0 + 1; if(r1i >= bh) r1i = bh - 1;
+            for(int32_t i = 0; i < cache_w; i++)
+                lcache[0][i] = frost_hsample(tmp, bw, i, y0);
+            for(int32_t i = 0; i < cache_w; i++)
+                lcache[1][i] = frost_hsample(tmp, bw, i, r1i);
+            cache_block = y0;
+        }
+
+        const uint32_t * row_src = lcache[0];
+        const uint32_t * row_nxt = lcache[1];
+        uint32_t iwy = 256u - wy;
+
+        /* A row above or below the corner band is a straight run of fully
+         * covered pixels. Two thirds of a card is in those rows, so they get a
+         * loop with no coverage test in it at all. */
+        int32_t run_x1 = area.x1, run_x2 = area.x2;
+        bool band = radius > 0 && (top || bot);
+        if(band) {
+            /* Inside the band only the two corner squares need testing. */
+            if(run_x1 < cx_l) run_x1 = cx_l;
+            if(run_x2 > cx_r) run_x2 = cx_r;
+        }
+
+        uint32_t * line = &c->fb[(size_t)y * (size_t)c->stride];
+
+        /* 1. Left corner square. */
+        if(band) {
+            int32_t xe = cx_l - 1 < area.x2 ? cx_l - 1 : area.x2;
+            for(int32_t x = area.x1; x <= xe; x++) {
+                if(x < a.x1 || x > a.x2) continue;
+                uint8_t cov = corner_alpha(x, y, cx_l, top ? cy_t : cy_b, radius);
+                if(cov == 0) continue;
+                int32_t i = x - a.x1;
+                uint32_t src = frost_vblend(row_src[i], row_nxt[i], iwy, wy);
+                frost_blend(line, x, src,
+                            (uint8_t)div255((uint32_t)outer * cov));
+            }
+        }
+
+        /* 2. Full-coverage middle. */
+        {
+            int32_t xa, xb;
+            if(band) { xa = run_x1; xb = run_x2; }
+            else     { xa = area.x1; xb = area.x2; }
+            if(xa < a.x1) xa = a.x1;
+            if(xb > a.x2) xb = a.x2;
+            for(int32_t x = xa; x <= xb; x++) {
+                int32_t i = x - a.x1;
+                frost_blend(line, x, frost_vblend(row_src[i], row_nxt[i], iwy, wy),
+                            outer);
+            }
+        }
+
+        /* 3. Right corner square. */
+        if(band) {
+            int32_t xs = cx_r + 1 > area.x1 ? cx_r + 1 : area.x1;
+            for(int32_t x = xs; x <= area.x2; x++) {
+                if(x < a.x1 || x > a.x2) continue;
+                uint8_t cov = corner_alpha(x, y, cx_r, top ? cy_t : cy_b, radius);
+                if(cov == 0) continue;
+                int32_t i = x - a.x1;
+                uint32_t src = frost_vblend(row_src[i], row_nxt[i], iwy, wy);
+                frost_blend(line, x, src,
+                            (uint8_t)div255((uint32_t)outer * cov));
+            }
+        }
+    }
+
+    free(lcache[0]);
+    free(lcache[1]);
+    free(tmp);
+}
+
+/** Blend an already-sampled colour onto one framebuffer pixel. */
+static inline void frost_blend(uint32_t * line, int32_t x, uint32_t src,
+                               uint8_t alpha)
+{
+    if(alpha == 0) return;
+
+    uint32_t * p = &line[x];
+    if(alpha == 255) { *p = src; return; }
+
+    uint32_t dst = *p;
+    uint32_t inv = 255u - alpha;
+    uint32_t r = div255((((src >> 16) & 0xFF) * alpha)
+                        + (((dst >> 16) & 0xFF) * inv));
+    uint32_t g = div255((((src >> 8) & 0xFF) * alpha)
+                        + (((dst >> 8) & 0xFF) * inv));
+    uint32_t b = div255(((src & 0xFF) * alpha) + ((dst & 0xFF) * inv));
+    *p = (r << 16) | (g << 8) | b;
+}
+
+void vqe__canvas_veil(vqe_canvas_t * c, vqe_area_t area, int16_t radius,
+                      int32_t depth, vqe_color_t colour, uint8_t opa)
+{
+    if(!c || opa == 0 || depth <= 0) return;
+
+    vqe_area_t a = vqe__clip_intersect(area, c->clip);
+    if(vqe__clip_empty(a)) return;
+
+    int32_t max_r = (vqe_area_w(area) < vqe_area_h(area)
+                     ? vqe_area_w(area) : vqe_area_h(area)) / 2;
+    if(radius > max_r) radius = (int16_t)max_r;
+    if(radius < 0) radius = 0;
+
+    int32_t cx_l = area.x1 + radius;
+    int32_t cx_r = area.x2 - radius;
+    int32_t cy_t = area.y1 + radius;
+    int32_t cy_b = area.y2 - radius;
+
+    for(int32_t y = a.y1; y <= a.y2; y++) {
+        int32_t down = y - area.y1;
+        if(down > depth) break;
+
+        /* Squared falloff reads as a soft sheen rather than a band. */
+        float t = 1.0f - (float)down / (float)depth;
+        uint8_t row_opa = (uint8_t)((float)opa * t * t);
+
+        bool top = y < cy_t;
+        bool bot = y > cy_b;
+
+        for(int32_t x = a.x1; x <= a.x2; x++) {
+            uint8_t cov = 255;
+            bool left = x < cx_l;
+            bool right = x > cx_r;
+
+            if(radius > 0 && ((left || right) && (top || bot)))
+                cov = corner_alpha(x, y, left ? cx_l : cx_r,
+                                   top ? cy_t : cy_b, radius);
+            if(cov == 0) continue;
+
+            uint8_t alpha = row_opa;
+            if(cov < 255) alpha = (uint8_t)div255((uint32_t)alpha * cov);
+            if(alpha) put_px(c, x, y, colour, alpha);
+        }
+    }
+}
+
+/*============================================================================
  * TEXT
  *===========================================================================*/
 
@@ -956,6 +1411,15 @@ static void draw_self(vqe_canvas_t * c, vqe_node_t * n, vqe_area_t area,
 
     draw_shadow(c, area, s);
 
+    /* Glass: a blurred sample of the backdrop replaces the fill. The blur is
+     * composited at frost_opa, then the fill (if any) tints it, which is the
+     * order real glass works in — you see through the pane and the pane has a
+     * colour of its own. */
+    if(s->frost > 0) {
+        vqe__canvas_frost(c, area, s->radius, s->frost,
+                          s->frost_opa ? s->frost_opa : 255);
+    }
+
     if(s->bg_opa > 0) {
         if(s->gradient)
             vqe__canvas_grad(c, area, s->radius, s->bg, s->bg2,
@@ -973,6 +1437,19 @@ static void draw_self(vqe_canvas_t * c, vqe_node_t * n, vqe_area_t area,
     if(s->border_w > 0 && s->border_opa > 0)
         vqe__canvas_border_sides(c, area, s->radius, s->border_w,
                                  s->border, s->border_opa, s->border_side);
+
+    /* Glass sheen. The vertical gradient that surfaces already carry is not
+     * enough: real glass catches a specular band along its top rim, and that
+     * band is what the eye reads as a sheet of a material rather than a tinted
+     * panel. Drawn after the border so it sits on the inside edge of the rim,
+     * where a highlight physically lands. */
+    if(s->frost > 0) {
+        int32_t depth = s->h > 0 ? s->h / 3 : 24;
+        if(depth > 64) depth = 64;
+        if(depth < 8) depth = 8;
+        vqe__canvas_veil(c, area, s->radius, depth,
+                         vqe_mix(VQE_WHITE, s->text, 18), 92);
+    }
 
     switch(n->kind) {
         case VQE_NODE_LABEL:

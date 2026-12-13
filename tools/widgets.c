@@ -186,7 +186,19 @@ static void run_skin(const vqg_skin_t * skin, vqe_display_t * disp)
     /* ---- Card + list ---- */
     vqg_card_view_t card = vqg_card_new(sheet, "Fleet", "LIVE",
                                         VQG_TONE_POSITIVE);
-    check(card.root && card.root->style.bg_opa == 255, "card is opaque");
+
+    /* A card is opaque — unless the skin is a glass one, where the whole point
+     * is that the pane is not. The invariant still has teeth: a glass card must
+     * carry a frost, or it would simply be a translucent box over the backdrop,
+     * which is the washed-out look the frost exists to avoid. */
+    if(skin->shape.glass > 0) {
+        check(card.root && card.root->style.frost > 0,
+              "glass card is frosted rather than merely translucent");
+        check(card.root->style.bg_opa < 255, "glass card lets the backdrop through");
+    }
+    else {
+        check(card.root && card.root->style.bg_opa == 255, "card is opaque");
+    }
     check(card.trail != NULL, "card has a header chip");
 
     vqg_list_view_t list = vqg_list_new(sheet, "Nodes", "No nodes");

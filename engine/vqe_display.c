@@ -21,6 +21,8 @@ struct vqe_display {
     vqe_node_t *  root;
     vqe_flush_cb  flush;
     void *        flush_user;
+    vqe_backdrop_cb backdrop;
+    void *          backdrop_user;
 };
 
 static void popup_close(void);
@@ -73,6 +75,13 @@ void vqe_display_set_flush(vqe_display_t * d, vqe_flush_cb cb, void * user)
     if(!d) return;
     d->flush = cb;
     d->flush_user = user;
+}
+
+void vqe_display_set_backdrop(vqe_display_t * d, vqe_backdrop_cb cb, void * user)
+{
+    if(!d) return;
+    d->backdrop = cb;
+    d->backdrop_user = user;
 }
 
 /*============================================================================
@@ -137,9 +146,12 @@ void vqe_display_refresh(vqe_display_t * d)
     vqe__canvas_init(&c, d->fb, d->w, d->h);
     vqe__canvas_set_stride(&c, d->stride);
 
-    /* Clear first: the root may not cover the whole screen. */
+    /* Clear first: the root may not cover the whole screen. A backdrop hook
+     * paints over this, so a glass skin has something to refract. */
     vqe_area_t all = { 0, 0, d->w - 1, d->h - 1 };
     vqe__canvas_fill(&c, all, VQE_BLACK);
+
+    if(d->backdrop) d->backdrop(d->backdrop_user, &c);
 
     vqe__draw_node(&c, d->root);
 

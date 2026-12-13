@@ -27,9 +27,14 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
 
 ## What it does
 
-- **Five built-in skins**, all driven from one layout: `aurora` (light, cool
+- **Six built-in skins**, all driven from one layout: `aurora` (light, cool
   indigo), `ember` (dark, warm amber), `graphite` (dark neutral, flat),
-  `paper` (warm off-white, editorial) and `terminal` (black, phosphor, squared).
+  `paper` (warm off-white, editorial), `terminal` (black, phosphor, squared)
+  and `glass` (frosted panes over a blurred backdrop).
+- **Liquid Glass as a trait, not a theme.** A skin with `shape.glass` set
+  paints every raised surface as a real pane: a separable-blur sample of the
+  backdrop, a light tint, and a specular rim band. The host supplies the
+  backdrop through one callback, so the glass has something to refract.
 - **Runtime re-skinning.** Every painter records *intent* on the node, not
   colours. Wearing a skin replays that intent. The tree is never rebuilt and no
   application code re-runs.
@@ -71,7 +76,7 @@ engine/          VQE: nodes, styles, flex layout, software renderer
   fonts/         Montserrat TTF and its notice
   vendor/        stb_truetype.h (font rasteriser)
 tools/shot.c     headless renderer: dashboard + catalogue, one PNG per skin
-tools/widgets.c  regression test: 347 component checks, every skin
+tools/widgets.c  regression test: 418 component checks, every skin
 tools/qeaf_showcase.c  QEAF library scenes, light and dark
 tools/qeaf_check.c     QEAF behaviour checks
 tools/contrast.c contrast audit: 75 ink/background pairs
@@ -101,11 +106,15 @@ PATH=/c/msys64/ucrt64/bin:$PATH ./build.sh gallery
 
 ## Verification
 
-- `build/contrast`: 75 checks. Every ink, tone and hairline pair in every skin
-  meets its contrast target.
-- `build/widgets`: 347 checks. Builds every component for every skin on a real
+- `build/contrast`: 90 checks. Every ink, tone and hairline pair in every skin
+  meets its contrast target. Glass skins are harder: a chip tints toward the
+  accent and sits on a blurred backdrop, so the band between accent and white
+  has to stay legible on its own.
+- `build/widgets`: 418 checks. Builds every component for every skin on a real
   framebuffer, checks styles, values, layout, pointer input and re-skinning.
-- `build/smooth`: 53 checks. Line weight is measured at seven angles and arc
+  For a glass skin it also asserts that a card is *frosted*, not merely
+  translucent.
+- `build/smooth`: 63 checks. Line weight is measured at seven angles and arc
   weight at five points along its sweep, so a stroke that beads or darkens by
   angle fails. Corners must be anti-aliased, shadows must fall off
   monotonically, the five easing curves must stay inside 0..1 and be
@@ -115,7 +124,12 @@ PATH=/c/msys64/ucrt64/bin:$PATH ./build.sh gallery
   a sub-slop movement must not scroll or swallow the tap, a release must coast
   and come to rest inside the limits, pulling past either end must resist and
   spring back to exactly the limit, and a fling must land within 3 % at 8 ms
-  and 33 ms steps.
+  and 33 ms steps. The frost is measured rather than eyeballed: a 20 px
+  checker behind a pane must lose 99 % of its contrast, a frosted corner must
+  still be anti-aliased, radius 0 must leave every pixel untouched, every pane
+  column must be frosted (a real overflow was found here), a flat field must
+  come back flat at every radius (a real 3 % darkening was found here), and
+  the sheen must fade monotonically without reversing.
 - `build/shot`: writes `out/<skin>.png`, `out/components-<skin>.png`,
   `out/before_switch.png` and `out/after_switch.png`. Open `out/gallery.html`
   for a side-by-side sheet.
@@ -135,6 +149,15 @@ vqe_display_set_flush(d, flush_cb, user);     /* whole-frame callback      */
 vqe_display_refresh(d);                       /* layout + draw + flush     */
 ```
 
+A glass skin also wants a backdrop — whatever the panes should refract:
+
+```c
+vqe_display_set_backdrop(d, paint_wallpaper, my_state);
+```
+
+It runs after the clear and before the tree, so the whole scene is already in
+the framebuffer when a frosted pane samples it.
+
 Pointer input goes to `vqe_input_pointer`, keys to `vqe_input_key`. See
 [`docs/GUIDE.md`](docs/GUIDE.md).
 
@@ -145,6 +168,11 @@ Pointer input goes to `vqe_input_pointer`, keys to `vqe_input_key`. See
   outside tap. Long lists get a height cap, a scrollbar and drag scrolling.
 - Any `VQE_FLAG_SCROLL` container can be dragged, flicked and pulled past its
   ends. See [Scroll feel](docs/ENGINE.md#scroll-feel).
+- Glass is real but bounded: the frost is a separable box blur over the current
+  framebuffer, so it refracts what has *already been painted*, not what is
+  behind the window. The host supplies that through
+  `vqe_display_set_backdrop`. There is no refraction of the pane's own edges
+  and no parallax. See [Liquid Glass](docs/ENGINE.md#liquid-glass).
 - The text box is single-line or three-line multiline. Typing needs
   `vqe_input_key`; there is no on-screen keyboard.
 - Focus moves with `vqe_input_focus_next` (Tab); Enter activates. The host

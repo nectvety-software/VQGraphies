@@ -116,6 +116,7 @@ static vqg_skin_t s_ember;
 static vqg_skin_t s_graphite;
 static vqg_skin_t s_paper;
 static vqg_skin_t s_terminal;
+static vqg_skin_t s_glass;
 static bool s_init_done;
 
 static void init_presets(void)
@@ -135,7 +136,7 @@ static void init_presets(void)
     ramp_type(&s_aurora.type, 40, 22, 18, 14, 14, 12);
     ramp_metrics(&s_aurora.metrics, 4, 8, 16, 24, 36, 8, 14, 22, 100,
                  1, 2, 6, 14, 28);
-    s_aurora.shape = (vqg_shape_traits_t){ false, false, false };
+    s_aurora.shape = (vqg_shape_traits_t){ false, false, false, 0, 0 };
 
     /* ---- Ember ---- */
     s_ember.name = "ember";
@@ -149,7 +150,7 @@ static void init_presets(void)
     ramp_type(&s_ember.type, 40, 22, 18, 14, 14, 12);
     ramp_metrics(&s_ember.metrics, 4, 8, 16, 24, 40, 8, 16, 24, 100,
                  1, 2, 10, 22, 40);
-    s_ember.shape = (vqg_shape_traits_t){ false, false, false };
+    s_ember.shape = (vqg_shape_traits_t){ false, false, false, 0, 0 };
 
     /* ---- Graphite ---- */
     s_graphite.name = "graphite";
@@ -163,7 +164,7 @@ static void init_presets(void)
     ramp_type(&s_graphite.type, 36, 20, 16, 14, 12, 10);
     ramp_metrics(&s_graphite.metrics, 4, 10, 18, 26, 40, 6, 10, 16, 100,
                  1, 2, 0, 0, 0);
-    s_graphite.shape = (vqg_shape_traits_t){ false, true, false };
+    s_graphite.shape = (vqg_shape_traits_t){ false, true, false, 0, 0 };
 
     /* ---- Paper ---- */
     s_paper.name = "paper";
@@ -177,7 +178,7 @@ static void init_presets(void)
     ramp_type(&s_paper.type, 36, 22, 16, 14, 12, 10);
     ramp_metrics(&s_paper.metrics, 5, 10, 18, 28, 42, 2, 4, 6, 8,
                  1, 2, 0, 0, 0);
-    s_paper.shape = (vqg_shape_traits_t){ false, true, true };
+    s_paper.shape = (vqg_shape_traits_t){ false, true, true, 0, 0 };
 
     /* ---- Terminal ---- */
     s_terminal.name = "terminal";
@@ -191,7 +192,43 @@ static void init_presets(void)
     ramp_type(&s_terminal.type, 36, 20, 16, 14, 12, 10);
     ramp_metrics(&s_terminal.metrics, 4, 8, 14, 20, 28, 0, 0, 0, 0,
                  1, 2, 0, 0, 0);
-    s_terminal.shape = (vqg_shape_traits_t){ true, true, true };
+    s_terminal.shape = (vqg_shape_traits_t){ true, true, true, 0, 0 };
+
+    /* ---- Glass ----
+     *
+     * The challenge with glass is legibility: a translucent pane over a busy
+     * backdrop lets the backdrop win. Two decisions fix that.
+     *
+     * 1. Ink is near-black rather than mid-grey, and surfaces stay *light*
+     *    even when frosted, because the blur averages the backdrop down to a
+     *    soft mid-tone and dark text on it holds up.
+     * 2. The frosted fill is strong (over 90% of the sample) so the pane is
+     *    genuinely diffusing what is behind it, not just tinting it.
+     *
+     * The palette is a cool blue-lilac with one warm coral accent for
+     * contrast; every tint is a wash over white so it reads as dyed glass
+     * rather than paint. */
+    s_glass.name = "glass";
+    s_glass.summary = "Frosted panes, blurred backdrop, soft rim light";
+    s_glass.light = true;
+    /* The hairline is darker than a typical light skin's: a glass pane's rim
+     * sits on a frosted, colour-cast backdrop rather than on white, so a very
+     * pale hairline disappears where a white canvas would still show it.
+     *
+     * The accent is also a shade deeper than the lilac-violet it wants to be.
+     * A chip tints its fill toward the accent, so the chip band lands between
+     * accent and white — and at 0x5A5FE0 the white ink on that band fell to
+     * 4.2:1, under the 4.5 target. Deeper accent keeps the band dark enough
+     * for white ink while staying unmistakably violet. */
+    ramp_palette(s_glass.palette,
+                 0xE9ECF5, 0xF7F8FC, 0xFFFFFF, 0xDCE0EC,
+                 0x12141C, 0x4A5165, 0x707992,
+                 0x4A4FD0, 0x8E92F5, 0xFFFFFF,
+                 0xC3C9DC, 0x1B8F63, 0xB57812, 0xC93B33, 0x2A73B8);
+    ramp_type(&s_glass.type, 40, 22, 18, 14, 14, 12);
+    ramp_metrics(&s_glass.metrics, 5, 10, 18, 28, 44, 10, 18, 26, 100,
+                 1, 2, 14, 30, 48);
+    s_glass.shape = (vqg_shape_traits_t){ false, false, false, 12, 178 };
 }
 
 /*============================================================================
@@ -203,6 +240,7 @@ const vqg_skin_t * vqg_skin_preset_ember(void)    { init_presets(); return &s_em
 const vqg_skin_t * vqg_skin_preset_graphite(void) { init_presets(); return &s_graphite; }
 const vqg_skin_t * vqg_skin_preset_paper(void)    { init_presets(); return &s_paper; }
 const vqg_skin_t * vqg_skin_preset_terminal(void) { init_presets(); return &s_terminal; }
+const vqg_skin_t * vqg_skin_preset_glass(void)    { init_presets(); return &s_glass; }
 
 static const vqg_skin_t * (*const s_presets[])(void) = {
     vqg_skin_preset_aurora,
@@ -210,6 +248,7 @@ static const vqg_skin_t * (*const s_presets[])(void) = {
     vqg_skin_preset_graphite,
     vqg_skin_preset_paper,
     vqg_skin_preset_terminal,
+    vqg_skin_preset_glass,
 };
 
 #define PRESET_COUNT ((uint32_t)(sizeof(s_presets) / sizeof(s_presets[0])))

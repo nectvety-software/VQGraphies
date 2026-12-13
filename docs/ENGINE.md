@@ -56,6 +56,7 @@ vqe_node_t * title = vqe_label(card, "Throughput", title_font, ink);
 - `bg` -> `bg2` vertical `gradient`;
 - border sides (top, bottom, left, right);
 - `VQE_FLAG_CLIP` clips children to the rounded outline;
+- `frost` / `frost_opa`: blurred backdrop and sheen, off at 0 (see *Liquid Glass*);
 - widget colours: `accent`, `track`, `knob`.
 
 `active_style` chooses `style_checked`, `style_pressed` or `style` for drawing.
@@ -84,14 +85,21 @@ parent cannot resolve it. There is no wrapping of flex lines.
 `vqe__draw_node` walks the tree. For each node it draws, in order:
 
 1. shadow (two expanded rounded rects, not a real blur);
-2. fill;
-3. border ring (outer coverage minus inner coverage);
-4. the widget body;
-5. children, clipped to the node's content box.
+2. frosted sample of the backdrop, when `frost > 0` (see *Liquid Glass*);
+3. fill;
+4. focus ring;
+5. border ring (outer coverage minus inner coverage);
+6. sheen, when `frost > 0`;
+7. the widget body;
+8. children, clipped to the node's content box.
 
 The renderer blends XRGB8888 pixels. Rounded corners and circles are
 anti-aliased from the distance to the corner centre. There is no clip to the
 rounded outline itself: children clip to the content rectangle.
+
+Everything paints in order into one framebuffer, so by the time a child draws,
+everything *underneath* it — parent fills, earlier siblings, the host's
+backdrop — is already pixels. That is what makes step 2 possible at all.
 
 ## Text
 
@@ -298,6 +306,91 @@ vqe_scroll_velocity(node);        /* px/s, 0 at rest */
 `vqe_layout` bounds `scroll_y` to `-overscroll .. max + overscroll` rather than
 to the hard limits. Layout runs every frame, so clamping to the hard limits
 there would erase an overscroll before it could spring back.
+
+## Liquid Glass
+
+A real pane is three things: it **refracts** what is behind it, it **tints**,
+and it **catches a highlight** on the rim. A translucent box only does the
+second, which is why it reads as a tinted panel rather than a material.
+
+Three style fields, all off by default:
+
+| field | meaning |
+|---|---|
+| `frost` | backdrop blur radius in px; `0` disables the whole glass path |
+| `frost_opa` | 0..255, how fully the blur replaces the fill; `0` means 255 |
+| `bg_opa` | left low (VQGraphies uses 60) so the pane tints without hiding the blur |
+
+### Refraction
+
+`vqe__canvas_frost` copies the rect, blurs it, and composites the result back
+inside the rounded outline. Four details matter more than the blur itself:
+
+- **Sample over an expanded rect.** The blur is taken from `area` grown by
+  `pass` on every side, so edge pixels average real neighbours instead of
+  clamping to themselves. Clamping turns the border into a bright rim of its
+  own — the usual giveaway of fake glass. That extra margin is the whole
+  difference between "blurred" and "frosted".
+- **Blur at half resolution.** A box blur is a low-pass filter, so anything
+  finer than its kernel is already being discarded. Averaging 2×2 blocks first
+  throws away exactly the frequencies the blur would throw away anyway, for a
+  quarter of the work. Composed over a real dashboard the result differs from
+  full-resolution blurring by a mean of **0.11 levels**, max 4/255 — invisible.
+  The sample is upsampled bilinearly, split into a horizontal pass per source
+  row and a vertical blend, so each row's work is reused by the rows that share
+  its block.
+- **Separable box blur ×3 ≈ Gaussian.** Each pass is a sliding-window sum, so
+  cost per pixel is O(1) regardless of radius: only the window edge moves.
+- **The window must be a true average.** Dividing by a 16.16 reciprocal is not
+  good enough: `round(65536/11)` makes 96 come out 95, and because three passes
+  in each direction compose, six passes drift 3 %. A flat field frosted twice
+  then comes out visibly darker than one frosted once — the pane is darkening
+  the backdrop, not filtering it. The reciprocal is 23.9 fixed point rounded
+  *up*, which is exact to well under one level and still a shift instead of a
+  divide. The test suite asserts drift ≤ 1 level at every radius.
+
+Compositing goes through `corner_alpha`, the same coverage function the fills
+use, so a frosted corner is anti-aliased exactly like an opaque one and the
+blur never spills past the rounded edge. Most of a pane is interior, so rows
+outside the corner band take a loop with no coverage test in it at all.
+
+Cost, measured on a 663×301 card: **2.5 ms** from 5.0 ms before the
+half-resolution pass and the row cache. The whole-pane composite — not the
+blur — dominates once the buffer is that small.
+
+The blur radius and the backdrop structure interact: a blur only dissolves
+detail *smaller* than itself. Frosting a 20 px checker with a 12 px radius
+leaves it visibly checkered — not a bug, just the regime. Measured: a 20 px
+checker at radius 40 drops contrast **100 % → 1 %**, and the same call at
+radius 0 leaves the pixels untouched.
+
+### Highlight
+
+`vqe__canvas_veil` lays a vertical alpha ramp — deepest at the top, squared
+falloff — clipped to the same rounded rect, painted after the border so it sits
+on the inside edge of the rim where a specular band physically lands. Measured
+on a rendered pane: luma **208 → 40 over 151 rows, monotonic, 0 reversals**.
+
+### Backdrop
+
+The engine cannot know what is behind the window, so the host supplies it:
+
+```c
+typedef bool (*vqe_backdrop_cb)(void * user, vqe_canvas_t * canvas);
+void vqe_display_set_backdrop(vqe_display_t * d, vqe_backdrop_cb cb, void * user);
+```
+
+`vqe_display_refresh` clears, calls the backdrop, then walks the tree. Without
+a backdrop a frosted pane blurs black, which is correct and looks like nothing;
+the hook exists so a host can paint a wallpaper, a photo, or a blurred copy of
+its own previous frame. `tools/shot.c` paints a diagonal colour field plus five
+saturated blooms — vivid on purpose, because a flat grey backdrop cannot show
+whether glass is working.
+
+A skin that wants glass therefore leaves its canvas **open**: `vqg_paint_canvas`
+sets `bg_opa = 0` when the skin's `glass` trait is nonzero. Otherwise the sheet
+paints over the backdrop the host just drew, and every pane above it frosts a
+flat colour instead of the scene.
 
 ## Ownership
 

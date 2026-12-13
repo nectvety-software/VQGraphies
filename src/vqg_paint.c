@@ -79,6 +79,20 @@ void vqg__look_clear(vqg_node_t * node)
 static bool skin_is_flat(void)     { return vqg_skin_current()->shape.flat; }
 static bool skin_is_squared(void)  { return vqg_skin_current()->shape.squared; }
 
+/** Frosted-backdrop radius of the current skin, 0 when it is opaque. */
+static int32_t vqg__glass_radius(void)
+{
+    int32_t r = vqg_skin_current()->shape.glass;
+    return r > 0 ? r : 0;
+}
+
+/** How strongly a glass pane takes its frosted sample. */
+static uint8_t vqg__glass_opa(void)
+{
+    uint8_t o = vqg_skin_current()->shape.glass_opa;
+    return o ? o : 255;
+}
+
 static int32_t radius_for(vqg_metric_t m)
 {
     return skin_is_squared() ? 0 : vqg_radius(m);
@@ -124,11 +138,17 @@ void vqg_paint_canvas(vqg_node_t * node)
     }
 
     node->style.bg = vqg_color_of(VQG_ROLE_CANVAS);
-    node->style.bg_opa = 255;
+
+    /* A glass skin leaves the canvas *open* so a host-painted backdrop shows
+     * through. Filling it would paint over the very thing the panes refract,
+     * and every pane would then be frosting the same flat colour. */
+    node->style.bg_opa = (vqg__glass_radius() > 0) ? 0 : 255;
     node->style.radius = 0;
     node->style.border_w = 0;
     node->style.shadow_w = 0;
     node->style.shadow_opa = 0;
+    node->style.frost = 0;
+    node->style.frost_opa = 0;
     vqe_style_pad(&node->style, 0);
 }
 
@@ -203,6 +223,29 @@ void vqg_paint_surface(vqg_node_t * node, vqg_depth_t depth)
         node->style.bg2 = vqe_mix(fill, vqg_color_of(VQG_ROLE_INK),
                                   (uint8_t)(vqg_is_dark() ? 14 : 6));
         node->style.gradient = true;
+    }
+
+    /* Glass: a raised or floating surface becomes a pane. A sunken one does
+     * not — a well is a hole in the material, not a sheet of it — and neither
+     * does a flat one, which is a background swatch.
+     *
+     * The fill is left translucent on purpose. The frost supplies the blurred
+     * backdrop; the fill tints it, which is what separates clear glass from
+     * plain blur. A sub-255 bg_opa also keeps the pane from going milky where
+     * the backdrop is bright. */
+    if(vqg__glass_radius() > 0 && (depth == VQG_DEPTH_RAISED
+                                   || depth == VQG_DEPTH_FLOATING)) {
+        node->style.frost = (uint8_t)vqg__glass_radius();
+        node->style.frost_opa = vqg__glass_opa();
+        if(node->style.bg_opa > 60) node->style.bg_opa = 60;
+
+        /* Rim light: a pale hairline reads as the lit edge of a sheet of
+         * glass, and it is what stops a frosted panel from looking like a
+         * smudge. Drawn in the surface's own ink so it works in any palette. */
+        node->style.border_w = (int16_t)vqg_metric(VQG_STROKE_HAIR);
+        node->style.border = vqe_mix(vqg_color_of(VQG_ROLE_SURFACE_HI),
+                                     vqg_color_of(VQG_ROLE_INK), 26);
+        node->style.border_opa = 255;
     }
 
     vqe_style_pad(&node->style, (int16_t)pad);
