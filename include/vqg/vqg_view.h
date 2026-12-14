@@ -135,6 +135,64 @@ void vqg_row_mark(vqg_row_view_t * row, bool selected);
 void vqg_list_clear(vqg_list_view_t * list);
 
 /*============================================================================
+ * FILE LIST
+ *
+ * A file row is not a generic list row: it leads with a *tile* (a tinted
+ * square holding a type mark) rather than a label, the name is the first line
+ * and a size/date pair is the second, and the trailing slot carries a
+ * secondary fact instead of a status chip. Keeping it a separate component
+ * means the row height can be derived from the tile instead of guessed, and
+ * a file manager can restyle its rows without touching every other list.
+ *===========================================================================*/
+typedef struct {
+    vqg_node_t * root;
+    vqg_node_t * tile;   /**< tinted square behind the mark            */
+    vqg_node_t * glyph;  /**< the type mark inside the tile            */
+    vqg_node_t * stack;  /**< the two text lines                       */
+    vqg_node_t * title;  /**< file name                                */
+    vqg_node_t * meta;   /**< "2.4 MB · Today", NULL when not given    */
+    vqg_node_t * tail;   /**< trailing fact, NULL when not given       */
+} vqg_file_view_t;
+
+typedef struct {
+    vqg_node_t *        root;   /**< the card the rows live in          */
+    vqg_node_t *        body;   /**< row container, zero padding        */
+    uint32_t            count;
+    vqg_file_view_t     last;   /**< handles of the newest row, so the
+                                     next append can move its separator   */
+} vqg_filelist_view_t;
+
+/** Create an empty file list card. */
+vqg_filelist_view_t vqg_filelist_new(vqg_node_t * parent);
+
+/**
+ * Append a file row.
+ *
+ * @param glyph a short type mark ("PDF", "IMG", "DIR", ...). Drawn inside a
+ *              tone-tinted tile, so the mark itself can stay one character.
+ * @param tone  tints the tile and the mark. Use it for the file type, not for
+ *              status: a red tile on every image is noise.
+ * @param tail  secondary fact on the right ("2.4 MB"), or NULL.
+ *
+ * The rule is drawn *between* rows: adding a row moves the separator onto the
+ * previous one, so the list never ends with a dangling hairline at the card
+ * edge. Returns the row's pieces so callers can retitle it in place.
+ */
+vqg_file_view_t vqg_filelist_add(vqg_filelist_view_t * list,
+                                 const char * glyph,
+                                 const char * name,
+                                 const char * meta,
+                                 const char * tail,
+                                 vqg_tone_t tone);
+
+/** Retitle a row in place (rename, rescan, size change). */
+void vqg_file_set(vqg_file_view_t * file, const char * name,
+                  const char * meta, const char * tail);
+
+/** Remove every row. */
+void vqg_filelist_clear(vqg_filelist_view_t * list);
+
+/*============================================================================
  * BUTTON
  *
  * A labelled action with an optional leading glyph and a pressed/held state.

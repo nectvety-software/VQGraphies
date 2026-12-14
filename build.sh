@@ -83,6 +83,14 @@ build_shot() {
     echo "built $BUILD/shot"
 }
 
+build_fileapp() {
+    build_vqg
+    echo "linking fileapp..."
+    "$CC" "${CFLAGS[@]}" tools/fileapp.c tools/png_write.c -o "$BUILD/fileapp" \
+        "$BUILD/libvqg.a" -lz -lm
+    echo "built $BUILD/fileapp"
+}
+
 build_contrast() {
     build_vqg
     echo "linking contrast..."
@@ -138,6 +146,8 @@ build_smooth() {
 build_gallery() {
     build_shot
     "./$BUILD/shot" "$OUT"
+    build_fileapp
+    "./$BUILD/fileapp" "$OUT"
     build_qeaf
     "./$BUILD/qeaf_showcase"
     build_rust || exit 1
@@ -158,6 +168,8 @@ build_engine() {
 case "${1:-lib}" in
     lib)      build_vqg ;;
     shot)     build_shot ;;
+    app)      build_fileapp
+              "./$BUILD/fileapp" "$OUT" ;;
     contrast) build_contrast ;;
     widgets)  build_widgets ;;
     smooth)   build_smooth
@@ -178,7 +190,7 @@ case "${1:-lib}" in
                   "./$BUILD/engine_demo" "$OUT" ;;
     clean)    rm -rf "$BUILD" "$OUT"; echo cleaned ;;
     *)
-        echo "usage: $0 {lib|shot|contrast|widgets|smooth|qeaf|qeaf-check|rust|check|gallery|engine-demo|engine-check|clean}" >&2
+        echo "usage: $0 {lib|shot|app|contrast|widgets|smooth|qeaf|qeaf-check|rust|check|gallery|engine-demo|engine-check|clean}" >&2
         exit 2
         ;;
 esac

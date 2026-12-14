@@ -323,6 +323,39 @@ void vqg_row_mark(vqg_row_view_t * row, bool selected);
 void vqg_list_clear(vqg_list_view_t * list);
 ```
 
+### File list and file row
+
+A file row is a separate component from a list row: it leads with a tinted
+40 px *tile* instead of a label, the name is the first line and a size/date
+pair the second, and the row height is derived from the tile
+(`tile + 2 × GAP_MD`, which is 72 dp on `material`). The rule is drawn
+*between* rows — appending a row moves the separator onto the previous one, so
+a list never ends with a hairline on the card's rounded edge.
+
+```c
+typedef struct {
+    vqg_node_t * root, * tile, * glyph, * stack, * title, * meta, * tail;
+} vqg_file_view_t;
+
+typedef struct {
+    vqg_node_t *      root, * body;
+    uint32_t          count;
+    vqg_file_view_t   last;   /* handles of the newest row */
+} vqg_filelist_view_t;
+
+vqg_filelist_view_t vqg_filelist_new(vqg_node_t * parent);
+vqg_file_view_t vqg_filelist_add(vqg_filelist_view_t * list,
+                                 const char * glyph, const char * name,
+                                 const char * meta, const char * tail,
+                                 vqg_tone_t tone);
+void vqg_file_set(vqg_file_view_t * file, const char * name,
+                  const char * meta, const char * tail);
+void vqg_filelist_clear(vqg_filelist_view_t * list);
+```
+
+`tone` tints the tile and the mark, so it should encode the *file type*
+(pdf / image / folder / video / document), not a status.
+
 ### Button
 
 ```c

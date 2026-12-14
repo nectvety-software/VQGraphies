@@ -50,6 +50,11 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
   colours. `vqg_paint.h` colours, never arranges.
 - **Components on top**: card, list, button, text box, picker, toggle, check,
   slider, meter, dialog, avatar, badge, divider and spacer.
+- **A reference application, not just a catalogue.** `tools/fileapp.c` builds a
+  file manager on a real 390×844 frame from the public API only — chrome, a
+  search field, a storage card, a segmented control and five file rows. Its
+  specification, written the way a Figma file is organised, is
+  [`docs/DESIGN-FILEAPP.md`](docs/DESIGN-FILEAPP.md).
 - **Screen chrome as tokens, not constants**: status strip, top app bar and
   bottom navigation are separate kits, each taking its height from the skin
   (24 / 52–64 / 64–80 dp) and padding to the screen margin. The layout grid
@@ -73,6 +78,7 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
 | [`docs/API.md`](docs/API.md) | Function reference by header |
 | [`docs/ENGINE.md`](docs/ENGINE.md) | The VQE engine: nodes, layout, draw, fonts, widgets, input |
 | [`docs/MATERIAL3.md`](docs/MATERIAL3.md) | Material 3: the tonal model, token mapping, prompt |
+| [`docs/DESIGN-FILEAPP.md`](docs/DESIGN-FILEAPP.md) | A file manager screen as a Figma spec: frame, variables, components, auto-layout, redlines |
 | [`docs/QEAF.md`](docs/QEAF.md) | QEAFIVELS: 18 components, themes, sizes, states, usage |
 
 
@@ -89,7 +95,8 @@ engine/          VQE: nodes, styles, flex layout, software renderer
   fonts/         Montserrat TTF and its notice
   vendor/        stb_truetype.h (font rasteriser)
 tools/shot.c     headless renderer: dashboard + catalogue, one PNG per skin
-tools/widgets.c  regression test: 678 component checks, every skin
+tools/fileapp.c  the reference application: a file manager on a 390x844 frame
+tools/widgets.c  regression test: 742 component checks, every skin
 tools/qeaf_showcase.c  QEAF library scenes, light and dark
 tools/qeaf_check.c     QEAF behaviour checks
 tools/contrast.c contrast audit: 75 ink/background pairs
@@ -106,6 +113,7 @@ build.sh         gcc + ar, no CMake
 ```bash
 ./build.sh lib         # build/libvqg.a (library + engine)
 ./build.sh shot        # build/shot
+./build.sh app         # build/fileapp and render out/app-<skin>.png
 ./build.sh check       # build and run contrast, widget, QEAF and smoothness tests
 ./build.sh smooth      # smoothness alone: AA uniformity, easing, frame peak
 ./build.sh gallery     # render out/*.png and out/gallery.html
@@ -123,7 +131,7 @@ PATH=/c/msys64/ucrt64/bin:$PATH ./build.sh gallery
   meets its contrast target. Glass skins are harder: a chip tints toward the
   accent and sits on a blurred backdrop, so the band between accent and white
   has to stay legible on its own.
-- `build/widgets`: 678 checks. Builds every component for every skin on a real
+- `build/widgets`: 742 checks. Builds every component for every skin on a real
   framebuffer, checks styles, values, layout, pointer input and re-skinning,
   and probes the chrome bars and the touch target with a pointer walk.
   For a glass skin it also asserts that a card is *frosted*, not merely

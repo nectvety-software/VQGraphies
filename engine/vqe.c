@@ -554,6 +554,23 @@ static int32_t natural_h_raw(vqe_node_t * n, int32_t w);
 static int32_t child_count(vqe_node_t * n);
 static void    place(vqe_node_t * n, int32_t x, int32_t y, int32_t w, int32_t h);
 
+/**
+ * A child that both grows and scrolls is a *viewport*, not a box.
+ *
+ * That distinction is the whole point of the two branches below. A growing
+ * child normally means "take the leftover space on top of what you need",
+ * which is right for a label that should fill a row. A viewport needs the
+ * opposite: it must be *capped* at its share, because anything taller than the
+ * share is reachable by scrolling. Counting a viewport's content height as its
+ * natural size made a long list overflow its parent and push the bottom
+ * navigation bar off the screen — the list was scrollable, but nothing had
+ * told the layout that it was allowed to be short.
+ */
+static bool viewport(const vqe_node_t * n)
+{
+    return n && n->style.grow && (n->flags & VQE_FLAG_SCROLL);
+}
+
 static int32_t natural_h(vqe_node_t * n, int32_t w)
 {
     int32_t h = natural_h_raw(n, w);
@@ -792,7 +809,11 @@ static void place(vqe_node_t * n, int32_t x, int32_t y, int32_t w, int32_t h)
 
     if(n->flow == VQE_FLOW_ROW) {
         for(int32_t i = 0; i < count; i++) {
-            total += cw[i] + kids[i]->style.margin_left + kids[i]->style.margin_right;
+            /* A growing viewport has no natural width: its content scrolls
+             * horizontally, so it asks the flow for a share instead of its
+             * measured size. */
+            int32_t natural = viewport(kids[i]) ? 0 : cw[i];
+            total += natural + kids[i]->style.margin_left + kids[i]->style.margin_right;
             if(kids[i]->style.grow) grow_count++;
         }
         total += n->gap * (count > 1 ? count - 1 : 0);
@@ -803,7 +824,9 @@ static void place(vqe_node_t * n, int32_t x, int32_t y, int32_t w, int32_t h)
         if(grow_count > 0) {
             int32_t share = free_space / grow_count;
             for(int32_t i = 0; i < count; i++) {
-                if(kids[i]->style.grow) cw[i] += share;
+                if(!kids[i]->style.grow) continue;
+                if(viewport(kids[i])) cw[i] = share;
+                else                  cw[i] += share;
             }
             free_space = 0;
         }
@@ -846,7 +869,12 @@ static void place(vqe_node_t * n, int32_t x, int32_t y, int32_t w, int32_t h)
     }
     else { /* VQE_FLOW_COLUMN */
         for(int32_t i = 0; i < count; i++) {
-            total += ch[i] + kids[i]->style.margin_top + kids[i]->style.margin_bottom;
+            /* Same rule on the main axis, and it is the one that matters: a
+             * long list inside a growing scroll viewport used to contribute
+             * its full content height, so the column overflowed and pushed
+             * the bottom navigation off the screen instead of scrolling. */
+            int32_t natural = viewport(kids[i]) ? 0 : ch[i];
+            total += natural + kids[i]->style.margin_top + kids[i]->style.margin_bottom;
             if(kids[i]->style.grow) grow_count++;
         }
         total += n->gap * (count > 1 ? count - 1 : 0);
@@ -857,7 +885,9 @@ static void place(vqe_node_t * n, int32_t x, int32_t y, int32_t w, int32_t h)
         if(grow_count > 0) {
             int32_t share = free_space / grow_count;
             for(int32_t i = 0; i < count; i++) {
-                if(kids[i]->style.grow) ch[i] += share;
+                if(!kids[i]->style.grow) continue;
+                if(viewport(kids[i])) ch[i] = share;
+                else                  ch[i] += share;
             }
             free_space = 0;
         }

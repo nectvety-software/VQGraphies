@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "png_write.h"
+#include "backdrop.h"
 
 /*============================================================================
  * DISPLAY
@@ -184,43 +185,7 @@ static bool paint_backdrop(void * user, vqe_canvas_t * canvas)
     const vqg_skin_t * skin = vqg_skin_current();
     if(!skin || skin->shape.glass <= 0) return false;
 
-    vqg_color_t base = vqg_color_of(VQG_ROLE_CANVAS);
-    vqg_color_t a = vqg_color_of(VQG_ROLE_ACCENT);
-    vqg_color_t b = vqg_color_of(VQG_ROLE_INFO);
-    vqg_color_t c = vqg_color_of(VQG_ROLE_NEGATIVE);
-    vqg_color_t w = vqg_color_of(VQG_ROLE_POSITIVE);
-
-    vqe_area_t all = { 0, 0, W - 1, H - 1 };
-    vqe__canvas_fill(canvas, all, base);
-
-    /* A diagonal field built from wide bands, so the page has a direction
-     * instead of a flat average. */
-    for(int32_t y = 0; y < H; y += 4) {
-        for(int32_t x = 0; x < W; x += 4) {
-            float t = (float)(x + y) / (float)(W + H);
-            vqe_color_t tint = t < 0.35f ? a : (t < 0.7f ? b : c);
-            int32_t band = (int32_t)(t * 10.0f);
-            uint8_t opa = (uint8_t)(46 + band * 7);
-            vqe__canvas_rect(canvas, (vqe_area_t){ x, y, x + 3, y + 3 },
-                             0, tint, opa);
-        }
-    }
-
-    /* Large saturated blooms. These are what the panes will show as soft
-     * colour, and what makes two panes over different parts of the page look
-     * like two different pieces of glass. */
-    struct { int32_t x, y, r; vqe_color_t tint; uint8_t opa; } blobs[] = {
-        { W * 14 / 100, H *  4 / 100, W * 48 / 100, a, 190 },
-        { W * 96 / 100, H * 26 / 100, W * 44 / 100, b, 165 },
-        { W * 22 / 100, H * 88 / 100, W * 52 / 100, c, 125 },
-        { W * 86 / 100, H * 70 / 100, W * 34 / 100, w, 120 },
-        { W * 52 / 100, H * 46 / 100, W * 30 / 100, b,  95 },
-    };
-
-    for(size_t i = 0; i < sizeof(blobs) / sizeof(blobs[0]); i++)
-        vqe__canvas_circle(canvas, blobs[i].x, blobs[i].y, blobs[i].r,
-                           blobs[i].tint, blobs[i].opa);
-
+    vqg_backdrop_draw(canvas, W, H);
     return true;
 }
 

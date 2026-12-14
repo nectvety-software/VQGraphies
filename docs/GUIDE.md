@@ -185,6 +185,26 @@ vqg_row_mark(&row, true);
 vqg_row_set_tail(&row, "DEGRADED", VQG_TONE_CAUTION);
 ```
 
+### File list
+
+A file row is not a list row with a label where the icon goes: it leads with a
+tinted square *tile*, and its height is derived from that tile rather than
+chosen. Use it for anything that is a document rather than a record.
+
+```c
+vqg_filelist_view_t files = vqg_filelist_new(page);
+vqg_filelist_add(&files, "PDF", "Q4-roadmap.pdf", "2.4 MB · Today",
+                 "2.4 MB", VQG_TONE_NEGATIVE);
+vqg_filelist_add(&files, "IMG", "screenshot-1412.png", "812 KB · Today",
+                 "812 KB", VQG_TONE_POSITIVE);
+```
+
+The tone tints the tile and the mark, so it should encode the *file type*, not
+a status — a red tile on every error is a status; a red tile on every PDF is a
+type. The separator is drawn *between* rows: appending a row moves the rule
+onto the previous one, so the group never ends with a hairline sitting on its
+own rounded edge. `vqg_file_set` retitles a row in place.
+
 ### Text box
 
 ```c

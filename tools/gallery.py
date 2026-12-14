@@ -1,14 +1,16 @@
 """Build out/gallery.html: a contact sheet of every rendered skin.
 
-Two scenes are rendered for each skin:
+Four scenes are rendered for each skin:
 
   <skin>.png             the dashboard (kits: header, stats, gauge, chart)
   components-<skin>.png  the component catalogue (vqg_view.h: cards, lists,
                          buttons, text boxes, pickers, toggles, checks, sliders,
                          badges, avatars)
+  chrome-<skin>.png      the three chrome bars stacked into a frame
+  app-<skin>.png         the file manager, on a real 390x844 frame at 1:1
 
-Both come out of tools/shot.c through the real engine, so what the gallery shows is
-what the library drew — not a mock-up.
+All come out of the real engine — shot.c for the first three, fileapp.c for the
+last — so what the gallery shows is what the library drew, not a mock-up.
 """
 
 import base64
@@ -30,6 +32,7 @@ HEAD = """<!doctype html><html lang=en><head><meta charset=utf-8>
   p.s{margin:0 0 22px;color:#8b93a3;font-size:13px}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px;align-items:start}
   .pair{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:6px}
+  .phones{display:grid;grid-template-columns:repeat(auto-fit,minmax(186px,1fr));gap:18px;align-items:start;max-width:1260px}
   figure{margin:0;background:#161a21;border:1px solid #242934;border-radius:14px;overflow:hidden}
   img{display:block;width:100%;height:auto}
   figcaption{padding:9px 13px;font-size:12px;color:#98a0b0;border-top:1px solid #242934;letter-spacing:.02em}
@@ -49,6 +52,9 @@ TAIL = """</div>
 <h2>Screen chrome &mdash; <code>vqg_kit.h</code></h2>
 <p class=s>Status strip, top app bar and bottom navigation, each taking its height from the skin's frame: <code>BAR_STATUS</code> 24, <code>BAR_TOP</code> 52&ndash;64, <code>BAR_BOTTOM</code> 64&ndash;80, with side padding at <code>MARGIN</code>. The bars are three separate components so a screen can drop any of them.</p>
 <div class=grid>{chrome}</div>
+<h2>Application screen &mdash; a file manager</h2>
+<p class=s>One screen built from the public API only, on a real 390&times;844 frame at 1:1 &mdash; the PNG <em>is</em> the frame, so any measurement on it is the dp value. Status 24 + top bar + body + nav = 844 exactly, in every skin. The specification a designer would rebuild from is <code>docs/DESIGN-FILEAPP.md</code>.</p>
+<div class=phones>{apps}</div>
 <h2>Live re-skin</h2>
 <p class=s>A single live tree; the only call between these two frames is <code>vqg_skin_wear(&quot;terminal&quot;)</code>. Node count and every pointer are unchanged &mdash; the recorded paint intents are simply replayed against a new palette.</p>
 <div class=pair>{pair}</div>
@@ -98,6 +104,13 @@ for name, cap in (("qeaf-light", "light theme"),
     if not missing(name):
         parts.append(figure(name, f"<b>QEAF</b> &mdash; {cap}"))
 
+app_figs = []
+for skin in SKINS:
+    page = f"app-{skin}"
+    if missing(page):
+        continue
+    app_figs.append(figure(page, f"<b>{skin}</b> &mdash; Files"))
+
 chrome_figs = []
 for skin in SKINS:
     page = f"chrome-{skin}"
@@ -106,6 +119,7 @@ for skin in SKINS:
     chrome_figs.append(figure(page, f"<b>{skin}</b> &mdash; chrome"))
 
 parts.append(TAIL.format(
+    apps="".join(app_figs),
     chrome="".join(chrome_figs),
     pair=figure("before_switch", "<b>before</b> &mdash; aurora")
     + figure("after_switch", "<b>after</b> &mdash; terminal"),

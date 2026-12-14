@@ -438,6 +438,70 @@ static void run_skin(const vqg_skin_t * skin, vqe_display_t * disp)
         vqe_layout(sheet, W, H);
     }
 
+    /* ---- File rows ----
+     *
+     * A file row's height is *derived* from its tile and the skin's gap, not
+     * chosen. That derivation is the property worth testing: swap it for a
+     * constant and a skin with a roomier rhythm silently gets a cramped row
+     * that no longer matches its own list items.
+     */
+    {
+        vqg_sheet_t * page = vqg_sheet_new();
+        vqg_sheet_present(page);
+        vqe_display_set_root(disp, page);
+        vqg_node_column(page, 0);
+
+        vqg_filelist_view_t fl = vqg_filelist_new(page);
+        vqg_file_view_t first = vqg_filelist_add(&fl, "PDF", "a.pdf",
+                                                 "2 MB · Today", "2 MB",
+                                                 VQG_TONE_NEGATIVE);
+        vqg_file_view_t last = vqg_filelist_add(&fl, "IMG", "b.png",
+                                                "1 MB · Today", NULL,
+                                                VQG_TONE_POSITIVE);
+        vqe_layout(page, W, H);
+
+        check(first.tile && first.tile->w == first.tile->h,
+              "file tile is square");
+        check(first.root && first.tile
+              && first.root->h == first.tile->h + 2 * vqg_gap(VQG_GAP_MD),
+              "file row height follows the tile and the skin gap");
+        check(first.root && first.root->h >= vqg_metric(VQG_TOUCH),
+              "a file row is at least a touch target tall");
+
+        /* The tint is what separates one file type from another at a glance.
+         * A tile left at the surface colour is invisible against the card. */
+        check(first.tile
+              && !same(first.tile->style.bg, vqg_color_of(VQG_ROLE_SURFACE)),
+              "a file tile is tinted, not left the surface colour");
+
+        /* The rule lives *between* rows: the earlier row carries it once a
+         * later row exists, and the last row never ends with a hairline
+         * sitting on the card's rounded bottom edge. */
+        check(first.root && first.root->style.border_w > 0
+              && first.root->style.border_side == VQE_SIDE_BOTTOM,
+              "the separator moves onto the row above");
+        check(last.root && last.root->style.border_w == 0,
+              "the last file row has no trailing rule");
+
+        check(last.tail == NULL, "a file row without a tail has none");
+
+        /* The tile is a recorded paint intent, so wearing a different skin
+         * must recolour it without rebuilding the row. */
+        {
+            vqg_color_t before = first.tile->style.bg;
+            const vqg_skin_t * other_skin = dark ? vqg_skin_preset_aurora()
+                                                 : vqg_skin_preset_ember();
+            vqg_skin_wear_skin(other_skin);
+            check(!same(first.tile->style.bg, before),
+                  "re-skin repaints a file tile");
+            vqg_skin_wear_skin(skin);
+        }
+
+        vqg_sheet_dismiss(page);
+        vqe_display_set_root(disp, sheet);
+        vqe_layout(sheet, W, H);
+    }
+
     /* ---- Touch target ----
      *
      * A 44 px button must be a 48 px target. This is the part of the layout

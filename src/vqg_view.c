@@ -315,6 +315,128 @@ void vqg_list_clear(vqg_list_view_t * list)
 }
 
 /*============================================================================
+ * FILE LIST
+ *
+ * The leading slot is a 40 px tile, which is the M3 two-line list item's
+ * leading size. Row height is *derived* from it (tile + 2 x GAP_MD) rather
+ * than set, so a skin with a roomier rhythm gets a taller row for free — for
+ * `material` that lands on 40 + 32 = 72, which is exactly the M3 two-line
+ * item. A skin that wanted a different tile would need this parameterised;
+ * nothing else in the engine assumes 40.
+ *===========================================================================*/
+
+#define FILE_TILE 40
+
+vqg_filelist_view_t vqg_filelist_new(vqg_node_t * parent)
+{
+    vqg_filelist_view_t list = { 0 };
+    if(!parent) return list;
+
+    vqg_card_view_t card = vqg_card_new(parent, NULL, NULL, VQG_TONE_NEUTRAL);
+    list.root = card.root;
+    list.body = card.body;
+
+    /* Rows carry their own padding, so the card body must not add any or the
+     * first row would be indented twice. */
+    vqg_node_pad(card.body, 0);
+    vqg_node_column(card.body, 0);
+
+    return list;
+}
+
+vqg_file_view_t vqg_filelist_add(vqg_filelist_view_t * list,
+                                 const char * glyph,
+                                 const char * name,
+                                 const char * meta,
+                                 const char * tail,
+                                 vqg_tone_t tone)
+{
+    vqg_file_view_t file = { 0 };
+    if(!list || !list->body) return file;
+
+    /* The rule belongs *between* rows, so it moves onto the row that just
+     * stopped being last. A list therefore never ends with a hairline sitting
+     * on the card's rounded bottom edge. */
+    if(list->count > 0 && list->last.root)
+        vqg_paint_divider_bottom(list->last.root);
+
+    file.root = row(list->body, vqg_gap(VQG_GAP_MD), VQG_ALIGN_START);
+    vqg_node_pad(file.root, vqg_gap(VQG_GAP_MD));
+    vqg_node_pad_hor(file.root, vqg_metric(VQG_PAD_CARD));
+
+    file.tile = vqg_node_new(file.root);
+    vqg_node_size(file.tile, FILE_TILE, FILE_TILE);
+    vqg_node_round(file.tile, VQG_RADIUS_SM);
+    vqg_paint_wash(file.tile, tone);
+
+    file.glyph = vqg_node_text(file.tile, glyph ? glyph : "", VQG_TYPE_CAPTION);
+    vqg_node_center(file.glyph);
+    vqg_paint_text_on(file.glyph, VQG_TYPE_CAPTION, tone);
+
+    file.stack = vqg_node_new(file.root);
+    vqg_node_column(file.stack, 2);
+    vqg_node_grow(file.stack, true);
+
+    file.title = vqg_node_text(file.stack, name ? name : "", VQG_TYPE_BODY);
+    vqg_paint_text_as(file.title, VQG_TYPE_BODY, VQG_ROLE_INK);
+
+    if(meta && meta[0])
+        file.meta = vqg_node_text(file.stack, meta, VQG_TYPE_CAPTION);
+
+    if(tail && tail[0]) {
+        file.tail = vqg_node_text(file.root, tail, VQG_TYPE_CAPTION);
+        vqg_paint_text_as(file.tail, VQG_TYPE_CAPTION, VQG_ROLE_INK_FAINT);
+    }
+
+    list->count++;
+    list->last = file;
+
+    return file;
+}
+
+void vqg_file_set(vqg_file_view_t * file, const char * name,
+                  const char * meta, const char * tail)
+{
+    if(!file || !file->root) return;
+
+    if(name && file->title) vqg_node_say(file->title, name);
+
+    if(meta && meta[0]) {
+        if(file->meta) {
+            vqg_node_say(file->meta, meta);
+        }
+        else if(file->stack) {
+            file->meta = vqg_node_text(file->stack, meta, VQG_TYPE_CAPTION);
+        }
+    }
+
+    if(tail && tail[0]) {
+        if(file->tail) {
+            vqg_node_say(file->tail, tail);
+        }
+        else {
+            file->tail = vqg_node_text(file->root, tail, VQG_TYPE_CAPTION);
+            vqg_paint_text_as(file->tail, VQG_TYPE_CAPTION, VQG_ROLE_INK_FAINT);
+        }
+    }
+}
+
+void vqg_filelist_clear(vqg_filelist_view_t * list)
+{
+    if(!list || !list->body) return;
+
+    vqe_node_t * c = list->body->first;
+    while(c) {
+        vqe_node_t * next = c->next;
+        vqg_node_drop(c);
+        c = next;
+    }
+
+    list->count = 0;
+    list->last  = (vqg_file_view_t){ 0 };
+}
+
+/*============================================================================
  * BUTTON
  *===========================================================================*/
 
