@@ -135,6 +135,22 @@ build_qeaf_check() {
     echo "built $BUILD/qeaf_check"
 }
 
+build_amber() {
+    build_vqg
+    echo "linking amber showcase..."
+    "$CC" "${CFLAGS[@]}" tools/amber_showcase.c tools/png_write.c \
+        -o "$BUILD/amber_showcase" "$BUILD/libvqg.a" -lz -lm
+    echo "built $BUILD/amber_showcase"
+}
+
+build_amber_check() {
+    build_vqg
+    echo "linking amber check..."
+    "$CC" "${CFLAGS[@]}" tools/amber_check.c -o "$BUILD/amber_check" \
+        "$BUILD/libvqg.a" -lm
+    echo "built $BUILD/amber_check"
+}
+
 build_smooth() {
     build_vqg
     echo "linking smooth..."
@@ -150,6 +166,8 @@ build_gallery() {
     "./$BUILD/fileapp" "$OUT"
     build_qeaf
     "./$BUILD/qeaf_showcase"
+    build_amber
+    "./$BUILD/amber_showcase"
     build_rust || exit 1
     echo "building gallery..."
     python tools/gallery.py
@@ -174,15 +192,20 @@ case "${1:-lib}" in
     widgets)  build_widgets ;;
     smooth)   build_smooth
               "./$BUILD/smooth" ;;
-    check)    build_contrast; build_widgets; build_qeaf_check; build_smooth
+    check)    build_contrast; build_widgets; build_qeaf_check; build_amber_check; build_smooth
               "./$BUILD/contrast" && "./$BUILD/widgets" \
-              && "./$BUILD/qeaf_check" && "./$BUILD/smooth" \
+              && "./$BUILD/qeaf_check" && "./$BUILD/amber_check" \
+              && "./$BUILD/smooth" \
               && build_rust_test ;;
     qeaf)     build_qeaf
               "./$BUILD/qeaf_showcase" ;;
+    amber)    build_amber
+              "./$BUILD/amber_showcase" ;;
     rust)     build_rust ;;
     qeaf-check) build_qeaf_check
               "./$BUILD/qeaf_check" ;;
+    amber-check) build_amber_check
+              "./$BUILD/amber_check" ;;
     gallery)  build_gallery ;;
     engine-demo)  build_engine
                   "./$BUILD/engine_demo" "$OUT" ;;
@@ -190,7 +213,7 @@ case "${1:-lib}" in
                   "./$BUILD/engine_demo" "$OUT" ;;
     clean)    rm -rf "$BUILD" "$OUT"; echo cleaned ;;
     *)
-        echo "usage: $0 {lib|shot|app|contrast|widgets|smooth|qeaf|qeaf-check|rust|check|gallery|engine-demo|engine-check|clean}" >&2
+        echo "usage: $0 {lib|shot|app|contrast|widgets|smooth|qeaf|qeaf-check|amber|amber-check|rust|check|gallery|engine-demo|engine-check|clean}" >&2
         exit 2
         ;;
 esac

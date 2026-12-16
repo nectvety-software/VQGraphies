@@ -11,6 +11,8 @@ Four scenes are rendered for each skin:
 
 All come out of the real engine — shot.c for the first three, fileapp.c for the
 last — so what the gallery shows is what the library drew, not a mock-up.
+The QEAF and AMBER sheets come from tools/qeaf_showcase.c and
+tools/amber_showcase.c.
 """
 
 import base64
@@ -48,8 +50,7 @@ MID = """<h2>Component catalogue &mdash; <code>vqg_view.h</code></h2>
 <div class=grid>
 """
 
-TAIL = """</div>
-<h2>Screen chrome &mdash; <code>vqg_kit.h</code></h2>
+TAIL = """<h2>Screen chrome &mdash; <code>vqg_kit.h</code></h2>
 <p class=s>Status strip, top app bar and bottom navigation, each taking its height from the skin's frame: <code>BAR_STATUS</code> 24, <code>BAR_TOP</code> 52&ndash;64, <code>BAR_BOTTOM</code> 64&ndash;80, with side padding at <code>MARGIN</code>. The bars are three separate components so a screen can drop any of them.</p>
 <div class=grid>{chrome}</div>
 <h2>Application screen &mdash; a file manager</h2>
@@ -103,6 +104,20 @@ for name, cap in (("qeaf-light", "light theme"),
                   ("qeaf-rust", "page built from Rust")):
     if not missing(name):
         parts.append(figure(name, f"<b>QEAF</b> &mdash; {cap}"))
+
+parts.append("""</div>
+<h2>AMBER component library</h2>
+<p class=s>14 instrument-style components in a dark charcoal and a light cream theme:
+ring gauges, dotted multi-rings, ticked dials, rounded bar columns, area trends,
+glowing sliders, meters, squircle toggles, pills, icon tiles, rows and vector
+glyphs. Rendered by <code>tools/amber_showcase.c</code>; see
+<code>docs/AMBER.md</code>.</p>
+<div class=grid>""")
+for name, cap in (("amber-dark", "dark theme &mdash; charcoal sheet"),
+                  ("amber-light", "light theme &mdash; cream sheet")):
+    if not missing(name):
+        parts.append(figure(name, f"<b>AMBER</b> &mdash; {cap}"))
+parts.append("</div>")
 
 app_figs = []
 for skin in SKINS:

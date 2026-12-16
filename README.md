@@ -64,6 +64,11 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
 - **QEAFIVELS component library**: 18 reusable components with a light and a
   dark theme, three sizes, five states and overlay motion. See
   [`docs/QEAF.md`](docs/QEAF.md).
+- **AMBER component library**: 14 instrument-style components for charcoal and
+  cream sheets — ring gauges, dotted multi-rings, ticked dials, rounded bar
+  columns, area trends, glowing sliders, meters, squircle toggles, pills, icon
+  tiles, rows and a vector glyph set — in matching dark and light themes. See
+  [`docs/AMBER.md`](docs/AMBER.md).
 - **Vector paths**: SVG-style `M/L/H/V/C/Q/Z` paths with anti-aliased fill,
   stroke and gradient, plus a safe Rust wrapper over the C library.
 
@@ -80,6 +85,7 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
 | [`docs/MATERIAL3.md`](docs/MATERIAL3.md) | Material 3: the tonal model, token mapping, prompt |
 | [`docs/DESIGN-FILEAPP.md`](docs/DESIGN-FILEAPP.md) | A file manager screen as a Figma spec: frame, variables, components, auto-layout, redlines |
 | [`docs/QEAF.md`](docs/QEAF.md) | QEAFIVELS: 18 components, themes, sizes, states, usage |
+| [`docs/AMBER.md`](docs/AMBER.md) | AMBER: 14 instrument components, themes, geometry, icons |
 
 
 ## Layout
@@ -87,8 +93,9 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
 ```
 include/vqg/     public headers (types, skin, paint, node, kit, view)
 include/qeaf/    QEAFIVELS component + Rust ABI headers
+include/amber/   AMBER component header
 rust/qeaf/       safe Rust wrapper crate and example
-src/             VQGraphies + QEAF implementation on VQE
+src/             VQGraphies + QEAF + AMBER implementation on VQE
 engine/          VQE: nodes, styles, flex layout, software renderer
   vqe.h          public engine API
   vqe*.c         tree, draw, font, display, timers, input
@@ -99,6 +106,8 @@ tools/fileapp.c  the reference application: a file manager on a 390x844 frame
 tools/widgets.c  regression test: 742 component checks, every skin
 tools/qeaf_showcase.c  QEAF library scenes, light and dark
 tools/qeaf_check.c     QEAF behaviour checks
+tools/amber_showcase.c AMBER instrument sheets, dark and light
+tools/amber_check.c    AMBER behaviour checks
 tools/contrast.c contrast audit: 75 ink/background pairs
 tools/smooth.c   render smoothness: AA edges, easing, frame budget
 examples/        a small build function
@@ -114,7 +123,9 @@ build.sh         gcc + ar, no CMake
 ./build.sh lib         # build/libvqg.a (library + engine)
 ./build.sh shot        # build/shot
 ./build.sh app         # build/fileapp and render out/app-<skin>.png
-./build.sh check       # build and run contrast, widget, QEAF and smoothness tests
+./build.sh check       # build and run contrast, widget, QEAF, AMBER and smoothness tests
+./build.sh amber       # build/amber_showcase and render out/amber-*.png
+./build.sh amber-check # AMBER behaviour checks
 ./build.sh smooth      # smoothness alone: AA uniformity, easing, frame peak
 ./build.sh gallery     # render out/*.png and out/gallery.html
 ./build.sh engine-demo # engine alone: out/vqe-light.png, out/vqe-dark.png
@@ -136,6 +147,11 @@ PATH=/c/msys64/ucrt64/bin:$PATH ./build.sh gallery
   and probes the chrome bars and the touch target with a pointer walk.
   For a glass skin it also asserts that a card is *frosted*, not merely
   translucent.
+- `build/amber_check`: 122 checks. Theme contrast pairs (text AAA on canvas and
+  raised surfaces, muted and accent inks AA), every AMBER constructor and
+  setter, clamping, gauge angles, slider knob travel and pointer drag through
+  the hidden slider, toggle/pill/tile taps, and pixel proofs for the bar
+  colours and gradient direction, the canvas and the meter fill.
 - `build/smooth`: 63 checks. Line weight is measured at seven angles and arc
   weight at five points along its sweep, so a stroke that beads or darkens by
   angle fails. Corners must be anti-aliased, shadows must fall off
