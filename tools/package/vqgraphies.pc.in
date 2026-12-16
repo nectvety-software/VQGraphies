@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: VQGraphies
+Description: VQGraphies drawing library with the VQE engine and the QEAF and AMBER component layers
+Version: @VERSION@
+Libs: -L${libdir} -lvqg -lm
+Cflags: -I${includedir}

@@ -69,6 +69,11 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
   columns, area trends, glowing sliders, meters, squircle toggles, pills, icon
   tiles, rows and a vector glyph set — in matching dark and light themes. See
   [`docs/AMBER.md`](docs/AMBER.md).
+- **Component packages (`.vqe`)**: the library ships as Android-style library
+  archives — `org.vqgraphies.engine`, `.vqg`, `.qeaf`, `.amber` and a suite
+  bundle — each a ZIP with a JSON manifest, headers, prebuilt static archive,
+  sources, assets and docs, resolved and linked by `tools/vqe.py`. See
+  [`docs/VQE.md`](docs/VQE.md).
 - **Vector paths**: SVG-style `M/L/H/V/C/Q/Z` paths with anti-aliased fill,
   stroke and gradient, plus a safe Rust wrapper over the C library.
 
@@ -86,6 +91,7 @@ vqg_skin_wear("ember");   /* the live tree repaints, nothing is rebuilt */
 | [`docs/DESIGN-FILEAPP.md`](docs/DESIGN-FILEAPP.md) | A file manager screen as a Figma spec: frame, variables, components, auto-layout, redlines |
 | [`docs/QEAF.md`](docs/QEAF.md) | QEAFIVELS: 18 components, themes, sizes, states, usage |
 | [`docs/AMBER.md`](docs/AMBER.md) | AMBER: 14 instrument components, themes, geometry, icons |
+| [`docs/VQE.md`](docs/VQE.md) | `.vqe` component packages: manifest, layout, resolver, limits |
 
 
 ## Layout
@@ -110,8 +116,10 @@ tools/amber_showcase.c AMBER instrument sheets, dark and light
 tools/amber_check.c    AMBER behaviour checks
 tools/contrast.c contrast audit: 75 ink/background pairs
 tools/smooth.c   render smoothness: AA edges, easing, frame budget
-examples/        a small build function
-docs/            naming, architecture, guide, API, engine, removal
+tools/vqe.py     .vqe packer, verifier and dependency resolver
+tools/package.sh release tarball/zip packager; tools/package/ holds its templates
+examples/        hello.c (vocabulary sample) and demo.c (headless AMBER PPM)
+docs/            naming, architecture, guide, API, engine, packages
 build.sh         gcc + ar, no CMake
 ```
 
@@ -128,6 +136,7 @@ build.sh         gcc + ar, no CMake
 ./build.sh amber-check # AMBER behaviour checks
 ./build.sh smooth      # smoothness alone: AA uniformity, easing, frame peak
 ./build.sh gallery     # render out/*.png and out/gallery.html
+./build.sh vqe         # dist/vqe/*.vqe: component packages + suite bundle
 ./build.sh engine-demo # engine alone: out/vqe-light.png, out/vqe-dark.png
 
 # Windows (MSYS2 / UCRT64)
@@ -168,6 +177,12 @@ PATH=/c/msys64/ucrt64/bin:$PATH ./build.sh gallery
   column must be frosted (a real overflow was found here), a flat field must
   come back flat at every radius (a real 3 % darkening was found here), and
   the sheen must fade monotonically without reversing.
+- `.vqe` packages (`./build.sh vqe`): five archives in `dist/vqe/` (engine,
+  vqg, qeaf, amber, suite bundle) pass manifest/checksum verification and are
+  each linked from a fresh resolved tree with `--whole-archive`: engine, vqg
+  and qeaf smoke programs pass, AMBER's packaged `demo.c` renders 420×420 with
+  1658 colours and 496 amber tones, and the bundle's `smoke.c` reports
+  `vqg 0.2.0` with 6377 amber pixels.
 - `build/shot`: writes `out/<skin>.png`, `out/components-<skin>.png`,
   `out/before_switch.png` and `out/after_switch.png`. Open `out/gallery.html`
   for a side-by-side sheet.

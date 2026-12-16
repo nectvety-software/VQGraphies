@@ -5,6 +5,8 @@
 #   ./build.sh shot      -> build/shot (headless PNG renderer)
 #   ./build.sh check     -> contrast + widget checks
 #   ./build.sh gallery   -> renders out/*.png and the contact sheet
+#   ./build.sh package   -> dist/vqgraphies-<ver>.tar.gz / .zip release tree
+#   ./build.sh vqe       -> dist/vqe/*.vqe component packages (.vqe format 1)
 #   ./build.sh clean
 #
 # On Windows/MSYS2: PATH must include the ucrt64 toolchain, e.g.
@@ -159,6 +161,14 @@ build_smooth() {
     echo "built $BUILD/smooth"
 }
 
+build_demo() {
+    build_vqg
+    echo "linking demo..."
+    "$CC" "${CFLAGS[@]}" examples/demo.c -o "$BUILD/demo" \
+        "$BUILD/libvqg.a" -lm
+    echo "built $BUILD/demo"
+}
+
 build_gallery() {
     build_shot
     "./$BUILD/shot" "$OUT"
@@ -201,6 +211,10 @@ case "${1:-lib}" in
               "./$BUILD/qeaf_showcase" ;;
     amber)    build_amber
               "./$BUILD/amber_showcase" ;;
+    demo)     build_demo
+              "./$BUILD/demo" "$OUT/demo.ppm" ;;
+    package)  ./tools/package.sh ;;
+    vqe)      python tools/vqe.py pack ;;
     rust)     build_rust ;;
     qeaf-check) build_qeaf_check
               "./$BUILD/qeaf_check" ;;
@@ -213,7 +227,7 @@ case "${1:-lib}" in
                   "./$BUILD/engine_demo" "$OUT" ;;
     clean)    rm -rf "$BUILD" "$OUT"; echo cleaned ;;
     *)
-        echo "usage: $0 {lib|shot|app|contrast|widgets|smooth|qeaf|qeaf-check|amber|amber-check|rust|check|gallery|engine-demo|engine-check|clean}" >&2
+        echo "usage: $0 {lib|shot|app|contrast|widgets|smooth|qeaf|qeaf-check|amber|amber-check|demo|package|vqe|rust|check|gallery|engine-demo|engine-check|clean}" >&2
         exit 2
         ;;
 esac
